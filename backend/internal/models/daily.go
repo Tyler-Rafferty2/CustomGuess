@@ -77,7 +77,7 @@ type DailyAttempt struct {
 	ID               uuid.UUID  `gorm:"type:uuid;primaryKey" json:"id"`
 	PuzzleID         uuid.UUID  `gorm:"type:uuid;not null;uniqueIndex:idx_daily_attempt_puzzle_user" json:"puzzle_id"`
 	UserID           uuid.UUID  `gorm:"type:uuid;not null;uniqueIndex:idx_daily_attempt_puzzle_user;index" json:"user_id"`
-	Questions        []byte     `gorm:"type:jsonb" json:"questions"`
+	Questions        []byte     `gorm:"type:jsonb" json:"-"`
 	Status           string     `gorm:"not null" json:"status"` // "in_progress" | "won" | "lost"
 	GuessCharacterID *uuid.UUID `gorm:"type:uuid" json:"guess_character_id"`
 	Score            *int       `json:"score"`
