@@ -2,6 +2,8 @@ package services
 
 import (
 	"bytes"
+	"encoding/binary"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -62,6 +64,19 @@ func TestDownscaleImage_NoUpscale(t *testing.T) {
 	}
 	if w, h := decodedSize(t, out); w != 300 || h != 200 {
 		t.Errorf("got %dx%d, want 300x200", w, h)
+	}
+}
+
+func TestDownscaleImage_RejectsHugeDimensions(t *testing.T) {
+	data := pngBytes(t, 1, 1)
+	// IHDR data starts at byte 16: width (4 bytes) then height (4 bytes).
+	// The IHDR chunk is 13 data bytes at 16..29 followed by a CRC over the
+	// chunk type + data (bytes 12..29), which must be recomputed.
+	binary.BigEndian.PutUint32(data[16:20], 20000)
+	binary.BigEndian.PutUint32(data[20:24], 20000)
+	binary.BigEndian.PutUint32(data[29:33], crc32.ChecksumIEEE(data[12:29]))
+	if _, err := DownscaleImage(data, 512); err == nil {
+		t.Error("expected error for huge claimed dimensions")
 	}
 }
 

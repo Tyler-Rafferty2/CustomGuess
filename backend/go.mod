@@ -1,6 +1,6 @@
 module github.com/tyler-rafferty2/GuessWho
 
-go 1.26.0
+go 1.25.0
 
 require (
 	github.com/anthropics/anthropic-sdk-go/v2 v2.16.0
@@ -13,8 +13,8 @@ require (
 	github.com/redis/go-redis/v9 v9.22.0
 	github.com/resend/resend-go/v2 v2.28.0
 	golang.org/x/crypto v0.40.0
-	golang.org/x/image v0.48.0
-	golang.org/x/sync v0.25.0
+	golang.org/x/image v0.45.0
+	golang.org/x/sync v0.22.0
 	golang.org/x/time v0.15.0
 	gorm.io/datatypes v1.2.7
 	gorm.io/driver/postgres v1.6.0
@@ -58,7 +58,7 @@ require (
 	go.opentelemetry.io/otel/trace v1.33.0 // indirect
 	go.uber.org/atomic v1.11.0 // indirect
 	go.yaml.in/yaml/v4 v4.0.0-rc.2 // indirect
-	golang.org/x/sys v0.50.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/sys v0.47.0 // indirect
+	golang.org/x/text v0.41.0 // indirect
 	gorm.io/driver/mysql v1.5.6 // indirect
 )

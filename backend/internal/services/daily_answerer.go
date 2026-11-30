@@ -32,6 +32,8 @@ const (
 	dailyModel        = "claude-haiku-5-5"
 	dailyMaxImageSize = 10 << 20 // 10 MB
 	dailyImageSide    = 512
+	dailyMaxSide      = 8000
+	dailyMaxPixels    = 40_000_000
 )
 
 // DailySystemPrompt instructs the model how to answer daily-puzzle questions.
@@ -175,6 +177,14 @@ func ParseVerdict(raw string) string {
 // DownscaleImage decodes png/jpeg/gif/webp data, shrinks it so the long side
 // is at most maxSide (never upscaling), and returns JPEG bytes at quality 85.
 func DownscaleImage(data []byte, maxSide int) ([]byte, error) {
+	// Decompression-bomb guard: check claimed dimensions before a full decode.
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("decode image: %w", err)
+	}
+	if cfg.Width > dailyMaxSide || cfg.Height > dailyMaxSide || cfg.Width*cfg.Height > dailyMaxPixels {
+		return nil, fmt.Errorf("image too large: %dx%d", cfg.Width, cfg.Height)
+	}
 	src, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("decode image: %w", err)
