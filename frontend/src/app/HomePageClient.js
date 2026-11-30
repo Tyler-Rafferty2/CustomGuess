@@ -5,6 +5,7 @@ import Link from "next/link";
 import Navbar from "../components/navbar";
 import Footer from "../components/footer";
 import FeaturePoll from "../components/FeaturePoll";
+import DailyCard from "../components/DailyCard";
 import { useContext, useState } from "react";
 import { UserContext } from "@/context/UserContext";
 import { motion } from "framer-motion";
@@ -298,6 +299,8 @@ export default function HomePageClient({ popularSets = [], faq = [] }) {
                 Make your own Guess Who and play online free with a friend. Ask questions, eliminate suspects, and find their hidden character before they find yours.
               </p>
             </div>
+
+            <DailyCard />
 
             <div style={{ height: 1, background: T.border }} />
 

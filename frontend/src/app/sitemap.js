@@ -40,6 +40,7 @@ export default async function sitemap() {
   return [
     { url: base, lastModified, changeFrequency: "weekly", priority: 1 },
     { url: `${base}/how-to-play`, lastModified, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${base}/daily`, lastModified, changeFrequency: "daily", priority: 0.8 },
     { url: `${base}/gallery`, lastModified, changeFrequency: "daily", priority: 0.7 },
     ...(await categoryEntries(base, lastModified)),
     { url: `${base}/about`, lastModified, changeFrequency: "monthly", priority: 0.6 },
