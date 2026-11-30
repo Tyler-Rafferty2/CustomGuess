@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"sort"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/tyler-rafferty2/GuessWho/internal/config"
@@ -72,6 +74,29 @@ func TestCleanup_SkipsReferencedCover(t *testing.T) {
 	fs := &fakeStore{}
 	(&ImageCleaner{DB: db, Store: fs}).Cleanup([]string{r2URL("cover.png")})
 	if len(fs.keys) != 0 {
+		t.Fatalf("keys = %v", fs.keys)
+	}
+}
+
+func TestCleanup_SkipsTodayAndFutureDailyImages(t *testing.T) {
+	db := openTestDB(t)
+	now := time.Now()
+	mk := func(date, img string) {
+		p := models.DailyPuzzle{Date: date, HiddenCharacterID: uuid.New()}
+		if err := db.Create(&p).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Create(&models.DailyPuzzleCharacter{PuzzleID: p.ID, Name: "c", Image: img}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk(DailyDate(now), r2URL("x.png"))
+	mk(DailyDate(now.AddDate(0, 0, -10)), r2URL("y.png"))
+
+	fs := &fakeStore{}
+	(&ImageCleaner{DB: db, Store: fs}).Cleanup([]string{r2URL("x.png"), r2URL("y.png"), r2URL("z.png")})
+	sort.Strings(fs.keys)
+	if !reflect.DeepEqual(fs.keys, []string{"y.png", "z.png"}) {
 		t.Fatalf("keys = %v", fs.keys)
 	}
 }

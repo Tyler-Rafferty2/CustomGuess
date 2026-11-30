@@ -82,6 +82,19 @@ func (c *ImageCleaner) cleanup(urls []string) {
 		for _, u := range images {
 			inUse[u] = true
 		}
+		// Today's and future daily puzzles must keep their images.
+		var dailyImages []string
+		if err := c.DB.Table("daily_puzzle_characters").
+			Joins("JOIN daily_puzzles ON daily_puzzles.id = daily_puzzle_characters.puzzle_id").
+			Where("daily_puzzles.date >= ?::date", DailyDate(time.Now())).
+			Where("daily_puzzle_characters.image IN ?", candidates).
+			Pluck("daily_puzzle_characters.image", &dailyImages).Error; err != nil {
+			log.Printf("image cleanup: daily puzzle lookup failed, skipping cleanup: %v", err)
+			return
+		}
+		for _, u := range dailyImages {
+			inUse[u] = true
+		}
 	}
 
 	for _, u := range candidates {
