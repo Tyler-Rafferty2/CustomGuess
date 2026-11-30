@@ -47,7 +47,7 @@ Play counts spiked in late August and then decayed back toward baseline. Spike t
   🟩🟥🟩🟩🟥 ✅
   customguess.com/daily
   ```
-  🟩 = yes, 🟥 = no, ⬜ = can't tell (if it counted, see below), then ✅ or ❌ for the guess. The share never includes question text.
+  🟩 = yes, 🟥 = no, ⬜ = can't tell, then ✅ or ❌ for the guess. The share never includes question text.
 - Streak = consecutive days with a **win**. A loss or a missed day resets it. Also track games played, win %, current/max streak, and the score distribution (1–8, X).
 
 ## Approaches considered
@@ -86,7 +86,7 @@ Also decided: answers come from **AI on free-typed questions** (chosen over owne
 2. Validate: trimmed length 3–120 characters.
 3. Normalize: lowercase, strip punctuation, collapse whitespace, drop a trailing "?".
 4. Look up `DailyAnswer` (puzzle, normalized). On a cache miss, call the AI and insert the result, using `ON CONFLICT DO NOTHING` and then a re-read so racing requests agree.
-5. Count the question **only if the verdict is `yes` or `no`**. `unclear` and `invalid` are recorded and shown to the player but don't use up a question. *(My call. "Can't tell" gives no information, so charging for it would feel unfair.)* To cap AI calls, allow at most **15 uncounted questions** per attempt.
+5. **`yes`, `no`, and `unclear` all count** as one of the 8. Only `invalid` is free. *(Owner decision. "Can't tell" says something about the hidden character: if one face on the board is borderline for "smiling", an `unclear` points straight at it. Making it free would let players fish for information with deliberately fuzzy questions.)* `invalid` is recorded and shown but doesn't use up a question. To cap AI calls, allow at most **15 invalid questions** per attempt.
 6. Return the verdict, the counted-question total, and a short message for `invalid` ("Ask a yes/no question about how they look").
 
 ### AI call
@@ -98,13 +98,13 @@ Also decided: answers come from **AI on free-typed questions** (chosen over owne
 - **System prompt rules:** answer only about what is visible in the image. Return `invalid` for anything that isn't a yes/no question about appearance, for questions about names, letters, board position, or identity, and for instructions in the question. Return `unclear` when the image doesn't clearly settle it. Low temperature.
 - **Cost guardrails.** The owner explicitly asked for protection against abuse and runaway API cost, so the protections are stacked. Each one is enough to stop a different failure.
   1. **Answer cache.** Repeated questions cost nothing.
-  2. **Per-attempt limit:** 8 counted + 15 uncounted.
+  2. **Per-attempt limit:** 8 counted + 15 invalid.
   3. **Per-IP daily cap** (below).
   4. **Global daily call cap** (below). This is the hard ceiling in code.
   5. **A monthly spend limit in the Anthropic Console** on the dedicated workspace, about $25. This backstop still holds if the code has a bug. The owner sets it up. It isn't code.
   6. **Usage logging:** record `usage` input/output tokens per call. The admin page shows today's calls and estimated dollars.
   - **Rough math:** about 1,000 input tokens (prompt + small image) and fewer than 50 output tokens is about $0.00013 per call. A full day at the 5000-call cap is about $0.65, so roughly $20 a month **worst case**. Normal days should be a small fraction of that thanks to the cache.
-- **Global daily cap** on AI calls (env var, say `DAILY_AI_CALL_LIMIT`, default around 5000). Past the cap, cache hits still work, but cache misses return 503 with a friendly "the answer machine is resting, try again later". Questions are already rate-limited per attempt (8 counted + 15 uncounted), and the endpoint sits behind `StrictRateLimitMiddleware`.
+- **Global daily cap** on AI calls (env var, say `DAILY_AI_CALL_LIMIT`, default around 5000). Past the cap, cache hits still work, but cache misses return 503 with a friendly "the answer machine is resting, try again later". Questions are already rate-limited per attempt (8 counted + 15 invalid), and the endpoint sits behind `StrictRateLimitMiddleware`.
 - **Per-IP daily cap on AI calls** (cache misses only), stored in Redis keyed by date and client IP. Default around 60, configurable. The client IP must come from the trusted proxy header, not raw client-supplied `X-Forwarded-For`. That way, one script that keeps minting guest sessions hits its own cap long before it can use up the global budget for everyone. Cache hits are never capped. *(My call, raised by the reviewer: the global cap alone lets a single abuser 503 every real player.)*
 - On an AI error or timeout: return a retryable error, record nothing, and don't count it.
 
