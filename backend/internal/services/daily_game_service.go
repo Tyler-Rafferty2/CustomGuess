@@ -249,6 +249,10 @@ func (s *DailyGameService) buildState(p *models.DailyPuzzle, a *models.DailyAtte
 	v.Questions = qs
 	v.Used, _ = countUsage(qs)
 	v.Status = a.Status
+	if a.Status == dailyStatusInProgress && len(qs) == 0 {
+		// Created but untouched (e.g. the first question's AI call failed).
+		v.Status = dailyStatusNotStarted
+	}
 	v.GuessCharacterID = a.GuessCharacterID
 	v.Score = a.Score
 	if a.Status == dailyStatusWon || a.Status == dailyStatusLost {

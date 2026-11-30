@@ -140,7 +140,7 @@ func TestAsk_ConcurrentSameQuestion(t *testing.T) {
 			t.Fatalf("goroutine %d: %v", i, errs[i])
 		}
 	}
-	if c := countRows(t, s.DB, &models.DailyAnswer{}, "puzzle_id = ?", p.ID); c != 1 {
+	if c := countDailyRows(t, s.DB, &models.DailyAnswer{}, "puzzle_id = ?", p.ID); c != 1 {
 		t.Fatalf("want 1 cached answer, got %d", c)
 	}
 	var stored models.DailyAnswer
@@ -236,7 +236,10 @@ func TestAsk_AIErrorNotCharged(t *testing.T) {
 			if st.Used != 0 || len(st.Questions) != 0 {
 				t.Fatalf("attempt changed: used=%d questions=%d", st.Used, len(st.Questions))
 			}
-			if c := countRows(t, s.DB, &models.DailyAnswer{}, "puzzle_id = ?", p.ID); c != 0 {
+			if st.Status != "not_started" {
+				t.Fatalf("status %q, want not_started", st.Status)
+			}
+			if c := countDailyRows(t, s.DB, &models.DailyAnswer{}, "puzzle_id = ?", p.ID); c != 0 {
 				t.Fatalf("want no cache rows, got %d", c)
 			}
 		})

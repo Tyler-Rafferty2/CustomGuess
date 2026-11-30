@@ -39,7 +39,7 @@ func seedDailySet(t *testing.T, db *gorm.DB, owner uuid.UUID, name string, publi
 	return set
 }
 
-func countRows(t *testing.T, db *gorm.DB, model any, where string, args ...any) int64 {
+func countDailyRows(t *testing.T, db *gorm.DB, model any, where string, args ...any) int64 {
 	t.Helper()
 	var n int64
 	if err := db.Model(model).Where(where, args...).Count(&n).Error; err != nil {
@@ -227,14 +227,14 @@ func TestToday_ConcurrentCreatesOne(t *testing.T) {
 			t.Fatalf("goroutines returned different puzzles: %v vs %v", ids[i], ids[0])
 		}
 	}
-	if c := countRows(t, s.DB, &models.DailyPuzzle{}, "date = ?", "2026-12-10"); c != 1 {
+	if c := countDailyRows(t, s.DB, &models.DailyPuzzle{}, "date = ?", "2026-12-10"); c != 1 {
 		t.Fatalf("want 1 puzzle row, got %d", c)
 	}
 	final, err := s.getByDate("2026-12-10")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := countRows(t, s.DB, &models.DailyPuzzleCharacter{}, "1 = 1"); c != int64(len(final.Characters)) || c == 0 {
+	if c := countDailyRows(t, s.DB, &models.DailyPuzzleCharacter{}, "1 = 1"); c != int64(len(final.Characters)) || c == 0 {
 		t.Fatalf("orphaned characters: total rows %d, board %d", c, len(final.Characters))
 	}
 }
@@ -306,13 +306,13 @@ func TestSchedule_Rules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := countRows(t, s.DB, &models.DailyPuzzle{}, "date = ?", "2026-12-14"); c != 1 {
+	if c := countDailyRows(t, s.DB, &models.DailyPuzzle{}, "date = ?", "2026-12-14"); c != 1 {
 		t.Fatalf("want 1 row, got %d", c)
 	}
 	if p.SourceSetID == nil || *p.SourceSetID != pub2.ID {
 		t.Fatalf("source not replaced: %v", p.SourceSetID)
 	}
-	if c := countRows(t, s.DB, &models.DailyPuzzleCharacter{}, "puzzle_id = ?", p.ID); c != 20 {
+	if c := countDailyRows(t, s.DB, &models.DailyPuzzleCharacter{}, "puzzle_id = ?", p.ID); c != 20 {
 		t.Fatalf("want 20 characters, got %d", c)
 	}
 
@@ -369,10 +369,10 @@ func TestReroll_ChangesBoardKeepsSource(t *testing.T) {
 	if order(after) == order(before) && hiddenName(after) == hiddenName(before) {
 		t.Fatal("reroll did not change the board")
 	}
-	if c := countRows(t, s.DB, &models.DailyPuzzle{}, "date = ?", "2026-12-15"); c != 1 {
+	if c := countDailyRows(t, s.DB, &models.DailyPuzzle{}, "date = ?", "2026-12-15"); c != 1 {
 		t.Fatalf("want 1 row, got %d", c)
 	}
-	if c := countRows(t, s.DB, &models.DailyPuzzleCharacter{}, "1 = 1"); c != 24 {
+	if c := countDailyRows(t, s.DB, &models.DailyPuzzleCharacter{}, "1 = 1"); c != 24 {
 		t.Fatalf("old characters not removed: %d", c)
 	}
 	if _, err := s.Reroll("2026-12-10"); !errors.Is(err, ErrPastDate) {
