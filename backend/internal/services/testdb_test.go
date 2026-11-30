@@ -61,7 +61,7 @@ func openTestDB(t *testing.T) *gorm.DB {
 		}
 	})
 
-	err = db.AutoMigrate(&models.Lobby{}, &models.Player{}, &models.GameState{}, &models.CharacterSet{}, &models.Character{}, &models.LobbyCharacter{}, &models.User{}, &models.StoredMessage{}, &models.GameRecord{}, &models.SetLike{}, &models.Session{}, &models.SetReport{}, &models.SetCategory{}, &models.GameFeedback{}, &models.PollVote{}, &models.Follow{}, &models.Friendship{})
+	err = db.AutoMigrate(&models.Lobby{}, &models.Player{}, &models.GameState{}, &models.CharacterSet{}, &models.Character{}, &models.LobbyCharacter{}, &models.User{}, &models.StoredMessage{}, &models.GameRecord{}, &models.SetLike{}, &models.Session{}, &models.SetReport{}, &models.SetCategory{}, &models.GameFeedback{}, &models.PollVote{}, &models.Follow{}, &models.Friendship{})models.Friendship{}, &models.Friendship{})models.DailyPuzzle{}, &models.Friendship{})models.DailyPuzzleCharacter{}, &models.Friendship{})models.DailyAnswer{}, &models.Friendship{})models.DailyAttempt{}, &models.Friendship{})models.DailyAIUsage{})
 	if err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
