@@ -1,0 +1,192 @@
+import { apiFetch } from '@/lib/api';
+
+const HISTORY_KEY = 'daily-history-v1';
+const FLIPS_PREFIX = 'daily-flips-';
+const MAX_QUESTIONS = 8;
+
+// ---------------------------------------------------------------------------
+// API
+// ---------------------------------------------------------------------------
+
+// Performs a request and normalizes the result to {ok, status, data}.
+// Daily handlers return JSON errors, but auth middleware 401s are plain text,
+// so the body is parsed defensively. On failure, data.error is always a string.
+async function request(path, options) {
+    let res;
+    try {
+        res = await apiFetch(path, options);
+    } catch {
+        return { ok: false, status: 0, data: { error: 'Network error. Please try again.' } };
+    }
+
+    let text = '';
+    try {
+        text = await res.text();
+    } catch {
+        text = '';
+    }
+
+    let data = null;
+    if (text) {
+        try {
+            data = JSON.parse(text);
+        } catch {
+            data = null;
+        }
+    }
+
+    if (!res.ok) {
+        const message =
+            data && typeof data.error === 'string' && data.error
+                ? data.error
+                : text.trim() || `Request failed (${res.status})`;
+        return { ok: false, status: res.status, data: { ...(data && typeof data === 'object' ? data : {}), error: message } };
+    }
+
+    return { ok: true, status: res.status, data };
+}
+
+function postJSON(path, body) {
+    return request(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+    });
+}
+
+export function fetchDaily() {
+    return request('/daily');
+}
+
+export function askDaily(question) {
+    return postJSON('/daily/question', { question });
+}
+
+export function guessDaily(characterId) {
+    return postJSON('/daily/guess', { characterId });
+}
+
+export function fetchDailyStats() {
+    return request('/daily/stats');
+}
+
+// ---------------------------------------------------------------------------
+// Share text
+// ---------------------------------------------------------------------------
+
+const VERDICT_EMOJI = { yes: '🟩', no: '🟥', unclear: '⬜' };
+
+export function buildShareText({ number, questions, status, score, origin }) {
+    const won = status === 'won';
+    const scoreLabel = won ? score : 'X';
+    const squares = (questions || [])
+        .filter((q) => q && q.counted && VERDICT_EMOJI[q.verdict])
+        .map((q) => VERDICT_EMOJI[q.verdict])
+        .join('');
+    const result = won ? '✅' : '❌';
+    const base = (origin || '').replace(/\/+$/, '');
+    return [
+        `CustomGuess Daily #${number} — ${scoreLabel}/${MAX_QUESTIONS}`,
+        `${squares} ${result}`.trim(),
+        `${base}/daily`,
+    ].join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Guest stats (localStorage)
+// ---------------------------------------------------------------------------
+
+function readHistory() {
+    try {
+        const raw = localStorage.getItem(HISTORY_KEY);
+        if (!raw) return {};
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+        return {};
+    }
+}
+
+function writeHistory(history) {
+    try {
+        localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+    } catch {
+        // Private mode or storage full: stats just won't persist.
+    }
+}
+
+// Idempotent per puzzle number: the first recorded result wins.
+export function recordLocalResult(number, status, score) {
+    if (status !== 'won' && status !== 'lost') return;
+    const history = readHistory();
+    if (history[number]) return;
+    history[number] = { status, score: status === 'won' ? score : 0 };
+    writeHistory(history);
+}
+
+export function localStats() {
+    const history = readHistory();
+    const distribution = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, X: 0 };
+    const numbers = Object.keys(history)
+        .map(Number)
+        .filter((n) => Number.isFinite(n))
+        .sort((a, b) => a - b);
+
+    let wins = 0;
+    let maxStreak = 0;
+    let run = 0;
+    let prev = null;
+
+    for (const n of numbers) {
+        const entry = history[n];
+        const won = entry.status === 'won';
+        if (won) {
+            wins++;
+            const key = String(entry.score);
+            if (key in distribution) distribution[key]++;
+        } else {
+            distribution.X++;
+        }
+
+        if (won) {
+            run = prev !== null && n === prev + 1 && run > 0 ? run + 1 : 1;
+            if (run > maxStreak) maxStreak = run;
+        } else {
+            run = 0;
+        }
+        prev = n;
+    }
+
+    // Streak is alive only if the latest played puzzle was a win; `run` already
+    // reflects consecutive numbers ending at the latest one.
+    return {
+        played: numbers.length,
+        wins,
+        currentStreak: run,
+        maxStreak,
+        distribution,
+    };
+}
+
+// ---------------------------------------------------------------------------
+// Flip state (localStorage)
+// ---------------------------------------------------------------------------
+
+export function loadFlips(number) {
+    try {
+        const raw = localStorage.getItem(`${FLIPS_PREFIX}${number}`);
+        if (!raw) return new Set();
+        const parsed = JSON.parse(raw);
+        return new Set(Array.isArray(parsed) ? parsed : []);
+    } catch {
+        return new Set();
+    }
+}
+
+export function saveFlips(number, set) {
+    try {
+        localStorage.setItem(`${FLIPS_PREFIX}${number}`, JSON.stringify([...set]));
+    } catch {
+        // Ignore storage failures.
+    }
+}
