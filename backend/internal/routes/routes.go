@@ -156,6 +156,21 @@ func MountRoutes(r chi.Router) {
 		r.With(middleware.StrictRateLimitMiddleware).Post("/vote", pollHandler.VoteHandler)
 	})
 
+	dailyGameService := &services.DailyGameService{
+		DB:      config.DB,
+		Puzzles: services.NewDailyPuzzleService(config.DB),
+		AI:      services.NewClaudeAnswerer(),
+		Budget:  services.NewDailyBudget(config.DB, config.Redis),
+	}
+	dailyHandler := &handlers.DailyHandler{Service: dailyGameService}
+	r.Route("/daily", func(r chi.Router) {
+		r.Use(userMiddleware)
+		r.Get("/", dailyHandler.StateHandler)
+		r.Get("/stats", dailyHandler.StatsHandler)
+		r.With(middleware.StrictRateLimitMiddleware).Post("/question", dailyHandler.AskHandler)
+		r.With(middleware.StrictRateLimitMiddleware).Post("/guess", dailyHandler.GuessHandler)
+	})
+
 	r.With(optionalUserMiddleware).Get("/profiles/{id}", socialHandler.GetProfileHandler)
 
 	r.Route("/follows", func(r chi.Router) {
