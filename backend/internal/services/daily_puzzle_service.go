@@ -199,23 +199,40 @@ func (s *DailyPuzzleService) pickEligibleSet(date string) (*models.CharacterSet,
 	type cand struct {
 		ID        uuid.UUID
 		PlayCount int
+		LastUsed  *string
 	}
-	var cands []cand
+	var all []cand
 	err = s.DB.Raw(`
-		SELECT cs.id AS id, cs.play_count AS play_count
+		SELECT cs.id AS id, cs.play_count AS play_count,
+		       (SELECT TO_CHAR(MAX(dp.date), 'YYYY-MM-DD') FROM daily_puzzles dp
+		        WHERE dp.source_set_id = cs.id) AS last_used
 		FROM character_sets cs
 		WHERE cs.public = true
 		  AND cs.report_count = 0
-		  AND (SELECT COUNT(*) FROM characters c WHERE c.set_id = cs.id) >= ?
-		  AND cs.id NOT IN (
-		      SELECT dp.source_set_id FROM daily_puzzles dp
-		      WHERE dp.source_set_id IS NOT NULL AND dp.date >= ?
-		  )`, dailyMinSetSize, cutoff).Scan(&cands).Error
+		  AND (SELECT COUNT(*) FROM characters c WHERE c.set_id = cs.id) >= ?`,
+		dailyMinSetSize).Scan(&all).Error
 	if err != nil {
 		return nil, err
 	}
-	if len(cands) == 0 {
+	if len(all) == 0 {
 		return nil, ErrNoEligibleSet
+	}
+
+	var cands []cand
+	for _, c := range all {
+		if c.LastUsed == nil || *c.LastUsed < cutoff {
+			cands = append(cands, c)
+		}
+	}
+	if len(cands) == 0 {
+		// Everything was used recently: fall back to the least recently used.
+		oldest := all[0]
+		for _, c := range all[1:] {
+			if *c.LastUsed < *oldest.LastUsed {
+				oldest = c
+			}
+		}
+		cands = []cand{oldest}
 	}
 
 	total := 0

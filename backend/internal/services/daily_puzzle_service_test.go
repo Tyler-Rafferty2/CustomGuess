@@ -161,6 +161,41 @@ func TestToday_SkipsRecentlyUsed(t *testing.T) {
 	}
 }
 
+func seedPastSource(t *testing.T, db *gorm.DB, setID uuid.UUID, date string) {
+	t.Helper()
+	id := setID
+	p := models.DailyPuzzle{Date: date, Number: 1, SourceSetID: &id, SetName: "x", HiddenCharacterID: uuid.New(), Source: "auto"}
+	if err := db.Omit("Characters").Create(&p).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestToday_FallsBackWhenAllRecentlyUsed(t *testing.T) {
+	s := newDailyTestService(t)
+	only := seedDailySet(t, s.DB, uuid.New(), "only", true, 0, 15)
+	seedPastSource(t, s.DB, only.ID, "2026-11-10") // 30 days before 2026-12-10
+	p, err := s.Today()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.SourceSetID == nil || *p.SourceSetID != only.ID {
+		t.Fatalf("expected fallback to the only set, got %v", p.SourceSetID)
+	}
+
+	s2 := newDailyTestService(t)
+	recent := seedDailySet(t, s2.DB, uuid.New(), "recent", true, 0, 15)
+	older := seedDailySet(t, s2.DB, uuid.New(), "older", true, 0, 15)
+	seedPastSource(t, s2.DB, recent.ID, "2026-11-30") // 10 days ago
+	seedPastSource(t, s2.DB, older.ID, "2026-10-31")  // 40 days ago
+	p2, err := s2.Today()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p2.SourceSetID == nil || *p2.SourceSetID != older.ID {
+		t.Fatalf("expected least recently used set, got %v", p2.SourceSetID)
+	}
+}
+
 func TestToday_ConcurrentCreatesOne(t *testing.T) {
 	s := newDailyTestService(t)
 	seedDailySet(t, s.DB, uuid.New(), "one", true, 0, 20)
@@ -323,7 +358,15 @@ func TestReroll_ChangesBoardKeepsSource(t *testing.T) {
 		}
 		return out
 	}
-	if after.ID == before.ID && order(after) == order(before) {
+	hiddenName := func(p *models.DailyPuzzle) string {
+		for _, c := range p.Characters {
+			if c.ID == p.HiddenCharacterID {
+				return c.Name
+			}
+		}
+		return ""
+	}
+	if order(after) == order(before) && hiddenName(after) == hiddenName(before) {
 		t.Fatal("reroll did not change the board")
 	}
 	if c := countRows(t, s.DB, &models.DailyPuzzle{}, "date = ?", "2026-12-15"); c != 1 {
