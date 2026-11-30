@@ -124,8 +124,17 @@ export function recordLocalResult(number, status, score) {
     writeHistory(history);
 }
 
-export function localStats() {
-    const history = readHistory();
+/**
+ * Guest stats from localStorage, same shape as DailyStatsView.
+ * Task 11 must pass todayNumber (the current puzzle number) so a missed day
+ * resets the current streak; without it the streak ends at the latest result.
+ */
+export function localStats(todayNumber) {
+    const rawHistory = readHistory();
+    const history = {};
+    for (const [key, entry] of Object.entries(rawHistory)) {
+        if (entry && typeof entry === 'object') history[key] = entry;
+    }
     const distribution = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, X: 0 };
     const numbers = Object.keys(history)
         .map(Number)
@@ -157,12 +166,21 @@ export function localStats() {
         prev = n;
     }
 
-    // Streak is alive only if the latest played puzzle was a win; `run` already
-    // reflects consecutive numbers ending at the latest one.
+    let currentStreak = run;
+    if (todayNumber !== undefined && todayNumber !== null) {
+        // Streak ends at today if today is recorded, otherwise at yesterday.
+        let n = history[todayNumber] ? Number(todayNumber) : Number(todayNumber) - 1;
+        currentStreak = 0;
+        while (history[n] && history[n].status === 'won') {
+            currentStreak++;
+            n--;
+        }
+    }
+
     return {
         played: numbers.length,
         wins,
-        currentStreak: run,
+        currentStreak,
         maxStreak,
         distribution,
     };
