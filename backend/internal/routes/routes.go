@@ -156,11 +156,13 @@ func MountRoutes(r chi.Router) {
 		r.With(middleware.StrictRateLimitMiddleware).Post("/vote", pollHandler.VoteHandler)
 	})
 
+	dailyPuzzleService := services.NewDailyPuzzleService(config.DB)
+	dailyBudget := services.NewDailyBudget(config.DB, config.Redis)
 	dailyGameService := &services.DailyGameService{
 		DB:      config.DB,
-		Puzzles: services.NewDailyPuzzleService(config.DB),
+		Puzzles: dailyPuzzleService,
 		AI:      services.NewClaudeAnswerer(),
-		Budget:  services.NewDailyBudget(config.DB, config.Redis),
+		Budget:  dailyBudget,
 	}
 	dailyHandler := &handlers.DailyHandler{Service: dailyGameService}
 	r.Route("/daily", func(r chi.Router) {
@@ -209,7 +211,7 @@ func MountRoutes(r chi.Router) {
 	r.Get("/presence/ws", presenceWSHandler.ServeHTTP)
 
 	accountDeletionService := &services.AccountDeletionService{DB: config.DB, Images: imageCleaner, Cache: setCache}
-	adminHandler := &handlers.AdminHandler{DB: config.DB, Cache: setCache, Redis: config.Redis, Players: playerService, Accounts: accountDeletionService}
+	adminHandler := &handlers.AdminHandler{DB: config.DB, Cache: setCache, Redis: config.Redis, Players: playerService, Accounts: accountDeletionService, Daily: dailyPuzzleService, Budget: dailyBudget}
 	r.With(middleware.AdminMiddleware).Get("/admin-ui", adminHandler.ServeUI)
 	r.Route("/admin", func(r chi.Router) {
 		r.Use(middleware.AdminMiddleware)
@@ -226,6 +228,10 @@ func MountRoutes(r chi.Router) {
 		r.Post("/sets/{id}/make-private", adminHandler.MakeSetPrivate)
 		r.Post("/sets/{id}/clear-reports", adminHandler.ClearReports)
 		r.Get("/poll", adminHandler.GetPollResults)
+		r.Get("/daily", adminHandler.GetDaily)
+		r.Put("/daily/{date}", adminHandler.ScheduleDaily)
+		r.Delete("/daily/{date}", adminHandler.ClearDaily)
+		r.Post("/daily/{date}/reroll", adminHandler.RerollDaily)
 	})
 
 	umamiTarget := os.Getenv("UMAMI_URL")

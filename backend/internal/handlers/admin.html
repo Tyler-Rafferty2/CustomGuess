@@ -222,6 +222,20 @@ body {
 .badge--waiting  { background: #FEF3E2; color: #A05C00; }
 .badge--finished { background: var(--surface-2); color: var(--text-400); }
 
+/* Daily */
+.badge--sched { background: #E8F5EE; color: var(--state-live); }
+.badge--auto { background: #FEF3E2; color: #A05C00; }
+.badge--empty { background: var(--surface-2); color: var(--text-400); }
+.daily-usage { color: var(--text-600); font-size: 13px; margin-bottom: var(--s4); }
+.daily-strip { display: flex; gap: var(--s1); flex-wrap: wrap; max-width: 420px; }
+.daily-strip img, .daily-strip .daily-ph {
+  width: 28px; height: 28px; border-radius: var(--r);
+  object-fit: cover; background: var(--surface-2); border: 2px solid transparent;
+}
+.daily-strip .daily-hidden { border-color: var(--accent); }
+.daily-actions { display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; }
+.daily-actions .search-input { margin-bottom: 0; width: 220px; height: 30px; font-size: 13px; }
+
 /* Pagination */
 .pagination {
   display: flex; align-items: center; gap: var(--s3);
@@ -499,6 +513,7 @@ body {
   <button class="nav-tab" data-section="lobbies">Lobbies</button>
   <button class="nav-tab" data-section="content">Content</button>
   <button class="nav-tab" data-section="poll">Poll</button>
+  <button class="nav-tab" data-section="daily">Daily</button>
 </nav>
 
 <main class="main">
@@ -607,6 +622,30 @@ body {
       <div class="section-title">Comments</div>
     </div>
     <div id="poll-comments"></div>
+  </section>
+
+  <!-- Daily -->
+  <section id="section-daily" hidden>
+    <div class="section-header">
+      <div class="section-title">Daily Puzzle Schedule</div>
+      <button class="btn btn-ghost" onclick="loadDaily()">Refresh</button>
+    </div>
+    <div class="daily-usage" id="daily-usage">Today: &mdash;</div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>#</th>
+            <th>Source</th>
+            <th>Set</th>
+            <th>Board</th>
+            <th>Schedule</th>
+          </tr>
+        </thead>
+        <tbody id="daily-tbody"></tbody>
+      </table>
+    </div>
   </section>
 
 </main>
@@ -1109,6 +1148,89 @@ async function loadPoll() {
   }
 }
 sectionLoaders.poll = loadPoll;
+
+// ─── Daily ────────────────────────────────────────────────────────────────────
+// Accepts a raw UUID or a gallery URL (/gallery/<slug>-<uuid>); returns the trailing UUID.
+function extractSetId(input) {
+  const all = (input || '').match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi);
+  return all ? all[all.length - 1] : null;
+}
+
+function dailyImgOk(u) { return /^(https?:\/\/|\/)/i.test(u || ''); }
+
+function dailyStrip(p) {
+  return `<div class="daily-strip">` + p.board.map(c => {
+    const hid = c.id === p.hiddenId;
+    const title = escHtml(c.name) + (hid ? ' (hidden)' : '');
+    return dailyImgOk(c.image)
+      ? `<img class="${hid ? 'daily-hidden' : ''}" src="${escHtml(c.image)}" alt="" title="${title}" loading="lazy">`
+      : `<div class="daily-ph ${hid ? 'daily-hidden' : ''}" title="${title}"></div>`;
+  }).join('') + `</div>`;
+}
+
+async function loadDaily() {
+  try {
+    const d = await apiFetch('/admin/daily');
+    const u = d.usage;
+    document.getElementById('daily-usage').textContent =
+      `Today: ${u.calls} AI calls · ~$${u.estUsd.toFixed(2)}`;
+    document.getElementById('daily-tbody').innerHTML = d.days.map((day, i) => {
+      const p = day.puzzle;
+      const isToday = i === 0;
+      const src = p ? (p.source === 'scheduled' ? 'sched' : 'auto') : 'empty';
+      const srcLabel = p ? (p.source === 'scheduled' ? 'scheduled' : 'auto') : 'empty';
+      let actions = '<span style="color:var(--text-400)">Read-only</span>';
+      if (!isToday) {
+        const dt = escHtml(day.date);
+        actions = `<div class="daily-actions">
+          <input class="search-input" placeholder="Set UUID or gallery URL">
+          <button class="btn-ghost-sm" data-act="schedule" data-date="${dt}">Schedule</button>
+          <button class="btn-ghost-sm" data-act="clear" data-date="${dt}" ${p ? '' : 'disabled'}>Clear</button>
+          <button class="btn-ghost-sm" data-act="reroll" data-date="${dt}" ${p ? '' : 'disabled'}>Re-roll</button>
+        </div>`;
+      }
+      return `<tr>
+        <td style="color:var(--text-900);font-weight:500">${escHtml(day.date)}${isToday ? ' (today)' : ''}</td>
+        <td>${day.number}</td>
+        <td><span class="badge badge--${src}">${srcLabel}</span></td>
+        <td>${p ? escHtml(p.setName) : '—'}</td>
+        <td>${p ? dailyStrip(p) : '—'}</td>
+        <td>${actions}</td>
+      </tr>`;
+    }).join('');
+  } catch (e) {
+    showToast('Failed to load daily schedule: ' + e.message, 'error');
+  }
+}
+sectionLoaders.daily = loadDaily;
+
+document.getElementById('daily-tbody').addEventListener('click', async (ev) => {
+  const btn = ev.target.closest('button[data-act]');
+  if (!btn || btn.disabled) return;
+  const date = btn.dataset.date;
+  const act = btn.dataset.act;
+  btn.disabled = true;
+  try {
+    if (act === 'schedule') {
+      const input = btn.parentElement.querySelector('input');
+      const setId = extractSetId(input.value);
+      if (!setId) { showToast('Enter a set UUID or gallery URL', 'error'); return; }
+      await apiFetch(`/admin/daily/${date}`, { method: 'PUT', body: JSON.stringify({ setId }) });
+      showToast(`Scheduled ${date}`, 'success');
+    } else if (act === 'clear') {
+      await apiFetch(`/admin/daily/${date}`, { method: 'DELETE' });
+      showToast(`Cleared ${date}`, 'success');
+    } else if (act === 'reroll') {
+      await apiFetch(`/admin/daily/${date}/reroll`, { method: 'POST' });
+      showToast(`Re-rolled ${date}`, 'success');
+    }
+    await loadDaily();
+  } catch (e) {
+    showToast(e.message, 'error');
+  } finally {
+    btn.disabled = false;
+  }
+});
 
 // ─── Init ─────────────────────────────────────────────────────────────────────
 loadStats();

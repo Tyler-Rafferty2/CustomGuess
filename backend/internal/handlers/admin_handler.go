@@ -30,6 +30,9 @@ type AdminHandler struct {
 
 	Players  *services.PlayerService
 	Accounts *services.AccountDeletionService
+
+	Daily  *services.DailyPuzzleService
+	Budget *services.DailyBudget
 }
 
 func (h *AdminHandler) writeJSON(w http.ResponseWriter, status int, v any) {
@@ -515,4 +518,166 @@ func (h *AdminHandler) GetPollResults(w http.ResponseWriter, r *http.Request) {
 		"options":  options,
 		"comments": comments,
 	})
+}
+
+// ---- Daily puzzle scheduling ----
+
+type adminDailyChar struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Image string `json:"image"`
+}
+
+type adminDailyPuzzle struct {
+	Source      string           `json:"source"`
+	SetName     string           `json:"setName"`
+	SourceSetID *string          `json:"sourceSetId"`
+	Board       []adminDailyChar `json:"board"`
+	HiddenID    string           `json:"hiddenId"`
+}
+
+type adminDailyDay struct {
+	Date   string            `json:"date"`
+	Number int               `json:"number"`
+	Puzzle *adminDailyPuzzle `json:"puzzle"`
+}
+
+func toAdminDailyPuzzle(p *models.DailyPuzzle) *adminDailyPuzzle {
+	out := &adminDailyPuzzle{
+		Source:   p.Source,
+		SetName:  p.SetName,
+		HiddenID: p.HiddenCharacterID.String(),
+		Board:    make([]adminDailyChar, 0, len(p.Characters)),
+	}
+	if p.SourceSetID != nil {
+		id := p.SourceSetID.String()
+		out.SourceSetID = &id
+	}
+	for _, c := range p.Characters {
+		out.Board = append(out.Board, adminDailyChar{ID: c.ID.String(), Name: c.Name, Image: c.Image})
+	}
+	return out
+}
+
+// dailyAdminError maps service errors to HTTP responses.
+func (h *AdminHandler) dailyAdminError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, services.ErrPastDate),
+		errors.Is(err, services.ErrSetNotSchedulable),
+		errors.Is(err, services.ErrSetTooSmall),
+		errors.Is(err, services.ErrSourceSetGone):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		http.Error(w, "no puzzle for that date", http.StatusNotFound)
+	default:
+		log.Printf("admin daily: %v", err)
+		http.Error(w, "daily puzzle operation failed", http.StatusInternalServerError)
+	}
+}
+
+func adminDailyDateParam(w http.ResponseWriter, r *http.Request) (string, bool) {
+	date := chi.URLParam(r, "date")
+	if _, err := time.Parse("2006-01-02", date); err != nil {
+		http.Error(w, "invalid date, expected YYYY-MM-DD", http.StatusBadRequest)
+		return "", false
+	}
+	return date, true
+}
+
+// GET /admin/daily
+func (h *AdminHandler) GetDaily(w http.ResponseWriter, r *http.Request) {
+	const days = 14
+	puzzles, err := h.Daily.Upcoming(days)
+	if err != nil {
+		h.dailyAdminError(w, err)
+		return
+	}
+	byDate := make(map[string]*models.DailyPuzzle, len(puzzles))
+	for i := range puzzles {
+		byDate[puzzles[i].Date] = &puzzles[i]
+	}
+
+	start, err := time.Parse("2006-01-02", services.DailyDate(time.Now()))
+	if err != nil {
+		h.dailyAdminError(w, err)
+		return
+	}
+	list := make([]adminDailyDay, 0, days)
+	for i := 0; i < days; i++ {
+		date := start.AddDate(0, 0, i).Format("2006-01-02")
+		day := adminDailyDay{Date: date, Number: services.PuzzleNumber(date)}
+		if p, ok := byDate[date]; ok {
+			day.Puzzle = toAdminDailyPuzzle(p)
+		}
+		list = append(list, day)
+	}
+
+	u, err := h.Budget.Today()
+	if err != nil {
+		h.dailyAdminError(w, err)
+		return
+	}
+	estUsd := float64(u.InputTokens)/1e6*0.10 + float64(u.OutputTokens)/1e6*0.50
+	h.writeJSON(w, http.StatusOK, map[string]any{
+		"days": list,
+		"usage": map[string]any{
+			"calls":        u.Calls,
+			"inputTokens":  u.InputTokens,
+			"outputTokens": u.OutputTokens,
+			"estUsd":       estUsd,
+		},
+	})
+}
+
+// PUT /admin/daily/{date}  {setId}
+func (h *AdminHandler) ScheduleDaily(w http.ResponseWriter, r *http.Request) {
+	date, ok := adminDailyDateParam(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		SetID string `json:"setId"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, "invalid body", http.StatusBadRequest)
+		return
+	}
+	setID, err := uuid.Parse(strings.TrimSpace(body.SetID))
+	if err != nil {
+		http.Error(w, "invalid set id", http.StatusBadRequest)
+		return
+	}
+	p, err := h.Daily.Schedule(date, setID)
+	if err != nil {
+		h.dailyAdminError(w, err)
+		return
+	}
+	h.writeJSON(w, http.StatusOK, adminDailyDay{Date: p.Date, Number: p.Number, Puzzle: toAdminDailyPuzzle(p)})
+}
+
+// DELETE /admin/daily/{date}
+func (h *AdminHandler) ClearDaily(w http.ResponseWriter, r *http.Request) {
+	date, ok := adminDailyDateParam(w, r)
+	if !ok {
+		return
+	}
+	if err := h.Daily.Clear(date); err != nil {
+		h.dailyAdminError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// POST /admin/daily/{date}/reroll
+func (h *AdminHandler) RerollDaily(w http.ResponseWriter, r *http.Request) {
+	date, ok := adminDailyDateParam(w, r)
+	if !ok {
+		return
+	}
+	p, err := h.Daily.Reroll(date)
+	if err != nil {
+		h.dailyAdminError(w, err)
+		return
+	}
+	h.writeJSON(w, http.StatusOK, adminDailyDay{Date: p.Date, Number: p.Number, Puzzle: toAdminDailyPuzzle(p)})
 }
