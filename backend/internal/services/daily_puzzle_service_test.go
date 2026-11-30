@@ -4,11 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tyler-rafferty2/GuessWho/internal/config"
 	"github.com/tyler-rafferty2/GuessWho/internal/models"
 	"gorm.io/gorm"
 )
@@ -23,12 +25,23 @@ func newDailyTestService(t *testing.T) *DailyPuzzleService {
 
 func seedDailySet(t *testing.T, db *gorm.DB, owner uuid.UUID, name string, public bool, reports, n int) models.CharacterSet {
 	t.Helper()
+	return seedDailySetMixed(t, db, owner, name, public, reports, n, 0)
+}
+
+// seedDailySetMixed seeds r2 characters with R2-hosted images plus bad
+// characters with empty images.
+func seedDailySetMixed(t *testing.T, db *gorm.DB, owner uuid.UUID, name string, public bool, reports, r2, bad int) models.CharacterSet {
+	t.Helper()
 	set := models.CharacterSet{ID: uuid.New(), UserID: owner, Name: name, Public: public, ReportCount: reports}
 	if err := db.Create(&set).Error; err != nil {
 		t.Fatalf("seed set: %v", err)
 	}
-	for i := 0; i < n; i++ {
-		c := models.Character{ID: uuid.New(), Name: fmt.Sprintf("%s-%d", name, i), Image: fmt.Sprintf("img-%d.png", i), SetID: set.ID}
+	for i := 0; i < r2+bad; i++ {
+		img := r2URL(fmt.Sprintf("%s-img-%d.png", name, i))
+		if i >= r2 {
+			img = ""
+		}
+		c := models.Character{ID: uuid.New(), Name: fmt.Sprintf("%s-%d", name, i), Image: img, SetID: set.ID}
 		if err := db.Create(&c).Error; err != nil {
 			t.Fatalf("seed character: %v", err)
 		}
@@ -377,5 +390,43 @@ func TestReroll_ChangesBoardKeepsSource(t *testing.T) {
 	}
 	if _, err := s.Reroll("2026-12-10"); !errors.Is(err, ErrPastDate) {
 		t.Fatalf("reroll today: %v", err)
+	}
+}
+
+func TestDaily_OnlyR2ImageCharacters(t *testing.T) {
+	s := newDailyTestService(t)
+	s.OwnerUserID = uuid.New()
+	mixed := seedDailySetMixed(t, s.DB, uuid.New(), "mixed", true, 0, 14, 5)
+	short := seedDailySetMixed(t, s.DB, uuid.New(), "short", true, 0, 10, 5)
+
+	// Auto-pick: only "mixed" has >= 12 R2 images.
+	p, err := s.Today()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.SourceSetID == nil || *p.SourceSetID != mixed.ID {
+		t.Fatalf("wrong source set: %v", p.SourceSetID)
+	}
+	if len(p.Characters) != 14 {
+		t.Fatalf("want 14 R2 characters on board, got %d", len(p.Characters))
+	}
+	for _, c := range p.Characters {
+		if !strings.HasPrefix(c.Image, config.R2PublicURL+"/") {
+			t.Fatalf("non-R2 image on board: %q", c.Image)
+		}
+	}
+
+	// "short" has 15 characters but only 10 R2 images.
+	if _, err := s.Schedule("2026-12-12", short.ID); !errors.Is(err, ErrSetTooSmall) {
+		t.Fatalf("schedule short: want ErrSetTooSmall, got %v", err)
+	}
+	for i := 0; i < 20; i++ {
+		set, err := s.pickEligibleSet("2026-12-11")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if set.ID == short.ID {
+			t.Fatal("set with only 10 R2 images was picked")
+		}
 	}
 }

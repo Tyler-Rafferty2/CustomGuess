@@ -4,10 +4,12 @@ import (
 	"errors"
 	"math/rand/v2"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/tyler-rafferty2/GuessWho/internal/config"
 	"github.com/tyler-rafferty2/GuessWho/internal/models"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -89,6 +91,26 @@ func normalizePuzzle(p *models.DailyPuzzle) {
 	p.Date = normalizeDate(p.Date)
 }
 
+// dailyImagePrefix is the only image origin the daily puzzle uses: the AI
+// fetches the hidden character's image, so empty or foreign URLs would make
+// every question fail all day.
+var dailyImagePrefix = config.R2PublicURL + "/"
+
+func hasDailyImage(c models.Character) bool {
+	return strings.HasPrefix(c.Image, dailyImagePrefix)
+}
+
+// dailyCharacters returns the set's characters that have an R2-hosted image.
+func dailyCharacters(set *models.CharacterSet) []models.Character {
+	out := make([]models.Character, 0, len(set.Characters))
+	for _, c := range set.Characters {
+		if hasDailyImage(c) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 func (s *DailyPuzzleService) preloadChars(db *gorm.DB) *gorm.DB {
 	return db.Preload("Characters", func(tx *gorm.DB) *gorm.DB {
 		return tx.Order("position ASC")
@@ -100,8 +122,7 @@ func (s *DailyPuzzleService) preloadChars(db *gorm.DB) *gorm.DB {
 // row was actually inserted. It returns (nil, nil) when another writer already
 // holds the date.
 func (s *DailyPuzzleService) buildPuzzle(tx *gorm.DB, set *models.CharacterSet, date, source string) (*models.DailyPuzzle, error) {
-	chars := make([]models.Character, len(set.Characters))
-	copy(chars, set.Characters)
+	chars := dailyCharacters(set)
 	s.shuffle(len(chars), func(i, j int) { chars[i], chars[j] = chars[j], chars[i] })
 	k := len(chars)
 	if k > dailyMaxBoard {
@@ -209,8 +230,9 @@ func (s *DailyPuzzleService) pickEligibleSet(date string) (*models.CharacterSet,
 		FROM character_sets cs
 		WHERE cs.public = true
 		  AND cs.report_count = 0
-		  AND (SELECT COUNT(*) FROM characters c WHERE c.set_id = cs.id) >= ?`,
-		dailyMinSetSize).Scan(&all).Error
+		  AND (SELECT COUNT(*) FROM characters c
+		       WHERE c.set_id = cs.id AND starts_with(c.image, ?)) >= ?`,
+		dailyImagePrefix, dailyMinSetSize).Scan(&all).Error
 	if err != nil {
 		return nil, err
 	}
@@ -291,7 +313,7 @@ func (s *DailyPuzzleService) Schedule(date string, setID uuid.UUID) (*models.Dai
 	if !(set.Public && set.ReportCount == 0) && !owned {
 		return nil, ErrSetNotSchedulable
 	}
-	if len(set.Characters) < dailyMinSetSize {
+	if len(dailyCharacters(&set)) < dailyMinSetSize {
 		return nil, ErrSetTooSmall
 	}
 
@@ -357,7 +379,7 @@ func (s *DailyPuzzleService) Reroll(date string) (*models.DailyPuzzle, error) {
 		}
 		return nil, err
 	}
-	if len(set.Characters) < dailyMinSetSize {
+	if len(dailyCharacters(&set)) < dailyMinSetSize {
 		return nil, ErrSetTooSmall
 	}
 	err = s.DB.Transaction(func(tx *gorm.DB) error {
