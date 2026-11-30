@@ -1,0 +1,385 @@
+package services
+
+import (
+	"errors"
+	"math/rand/v2"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/tyler-rafferty2/GuessWho/internal/models"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+const (
+	dailyMaxBoard    = 24
+	dailyMinSetSize  = 12
+	dailyRecentDays  = 60
+	dailySourceAuto  = "auto"
+	dailySourceSched = "scheduled"
+)
+
+var (
+	ErrPastDate          = errors.New("can only change future puzzles")
+	ErrSetNotSchedulable = errors.New("set must be public and unreported, or yours")
+	ErrSetTooSmall       = errors.New("set needs at least 12 characters")
+	ErrNoEligibleSet     = errors.New("no eligible set for the daily puzzle")
+	ErrSourceSetGone     = errors.New("source set no longer exists")
+)
+
+// DailyPuzzleService builds, schedules and serves daily puzzles.
+type DailyPuzzleService struct {
+	DB          *gorm.DB
+	Rand        *rand.Rand // nil uses the math/rand/v2 global functions
+	OwnerUserID uuid.UUID  // uuid.Nil if unset
+	Now         func() time.Time
+
+	mu sync.Mutex // guards Rand
+}
+
+// NewDailyPuzzleService reads DAILY_OWNER_USER_ID from the environment.
+func NewDailyPuzzleService(db *gorm.DB) *DailyPuzzleService {
+	s := &DailyPuzzleService{DB: db, Now: time.Now}
+	if id, err := uuid.Parse(os.Getenv("DAILY_OWNER_USER_ID")); err == nil {
+		s.OwnerUserID = id
+	}
+	return s
+}
+
+func (s *DailyPuzzleService) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
+func (s *DailyPuzzleService) today() string { return DailyDate(s.now()) }
+
+func (s *DailyPuzzleService) intn(n int) int {
+	if s.Rand == nil {
+		return rand.IntN(n)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.Rand.IntN(n)
+}
+
+func (s *DailyPuzzleService) shuffle(n int, swap func(i, j int)) {
+	if s.Rand == nil {
+		rand.Shuffle(n, swap)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Rand.Shuffle(n, swap)
+}
+
+// normalizeDate trims a date scanned from Postgres (which may come back as
+// "2026-12-01T00:00:00Z") to YYYY-MM-DD.
+func normalizeDate(d string) string {
+	if len(d) > 10 {
+		return d[:10]
+	}
+	return d
+}
+
+func normalizePuzzle(p *models.DailyPuzzle) {
+	p.Date = normalizeDate(p.Date)
+}
+
+func (s *DailyPuzzleService) preloadChars(db *gorm.DB) *gorm.DB {
+	return db.Preload("Characters", func(tx *gorm.DB) *gorm.DB {
+		return tx.Order("position ASC")
+	})
+}
+
+// buildPuzzle snapshots a random board from set and inserts the puzzle row
+// (ON CONFLICT (date) DO NOTHING) and then its characters, only if the puzzle
+// row was actually inserted. It returns (nil, nil) when another writer already
+// holds the date.
+func (s *DailyPuzzleService) buildPuzzle(tx *gorm.DB, set *models.CharacterSet, date, source string) (*models.DailyPuzzle, error) {
+	chars := make([]models.Character, len(set.Characters))
+	copy(chars, set.Characters)
+	s.shuffle(len(chars), func(i, j int) { chars[i], chars[j] = chars[j], chars[i] })
+	k := len(chars)
+	if k > dailyMaxBoard {
+		k = dailyMaxBoard
+	}
+	chars = chars[:k]
+	if k == 0 {
+		return nil, ErrSetTooSmall
+	}
+
+	puzzleID := uuid.New()
+	snap := make([]models.DailyPuzzleCharacter, k)
+	for i, c := range chars {
+		snap[i] = models.DailyPuzzleCharacter{
+			ID:       uuid.New(),
+			PuzzleID: puzzleID,
+			Name:     c.Name,
+			Image:    c.Image,
+			Position: i,
+		}
+	}
+	hidden := snap[s.intn(k)].ID
+
+	setID := set.ID
+	creator := set.UserID
+	p := &models.DailyPuzzle{
+		ID:                puzzleID,
+		Date:              date,
+		Number:            PuzzleNumber(date),
+		SourceSetID:       &setID,
+		SetName:           set.Name,
+		CreatorUserID:     &creator,
+		HiddenCharacterID: hidden,
+		Source:            source,
+	}
+	res := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "date"}}, DoNothing: true}).
+		Omit("Characters").Create(p)
+	if res.Error != nil {
+		return nil, res.Error
+	}
+	if res.RowsAffected != 1 {
+		return nil, nil
+	}
+	if err := tx.Create(&snap).Error; err != nil {
+		return nil, err
+	}
+	p.Characters = snap
+	return p, nil
+}
+
+func (s *DailyPuzzleService) getByDate(date string) (*models.DailyPuzzle, error) {
+	var p models.DailyPuzzle
+	if err := s.preloadChars(s.DB).Where("date = ?", date).First(&p).Error; err != nil {
+		return nil, err
+	}
+	normalizePuzzle(&p)
+	return &p, nil
+}
+
+// Today returns today's puzzle, auto-building one if none exists.
+func (s *DailyPuzzleService) Today() (*models.DailyPuzzle, error) {
+	date := s.today()
+	p, err := s.getByDate(date)
+	if err == nil {
+		return p, nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
+
+	set, err := s.pickEligibleSet(date)
+	if err != nil {
+		return nil, err
+	}
+	err = s.DB.Transaction(func(tx *gorm.DB) error {
+		_, err := s.buildPuzzle(tx, set, date, dailySourceAuto)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	// Re-read so concurrent callers converge on the winning row.
+	return s.getByDate(date)
+}
+
+// pickEligibleSet chooses a public, unreported set with enough characters that
+// was not a puzzle source in the last 60 days, weighted by play_count + 1.
+func (s *DailyPuzzleService) pickEligibleSet(date string) (*models.CharacterSet, error) {
+	d, err := time.Parse("2006-01-02", date)
+	if err != nil {
+		return nil, err
+	}
+	cutoff := d.AddDate(0, 0, -dailyRecentDays).Format("2006-01-02")
+
+	type cand struct {
+		ID        uuid.UUID
+		PlayCount int
+	}
+	var cands []cand
+	err = s.DB.Raw(`
+		SELECT cs.id AS id, cs.play_count AS play_count
+		FROM character_sets cs
+		WHERE cs.public = true
+		  AND cs.report_count = 0
+		  AND (SELECT COUNT(*) FROM characters c WHERE c.set_id = cs.id) >= ?
+		  AND cs.id NOT IN (
+		      SELECT dp.source_set_id FROM daily_puzzles dp
+		      WHERE dp.source_set_id IS NOT NULL AND dp.date >= ?
+		  )`, dailyMinSetSize, cutoff).Scan(&cands).Error
+	if err != nil {
+		return nil, err
+	}
+	if len(cands) == 0 {
+		return nil, ErrNoEligibleSet
+	}
+
+	total := 0
+	for _, c := range cands {
+		w := c.PlayCount
+		if w < 0 {
+			w = 0
+		}
+		total += w + 1
+	}
+	r := s.intn(total)
+	chosen := cands[len(cands)-1].ID
+	for _, c := range cands {
+		w := c.PlayCount
+		if w < 0 {
+			w = 0
+		}
+		w++
+		if r < w {
+			chosen = c.ID
+			break
+		}
+		r -= w
+	}
+
+	var set models.CharacterSet
+	if err := s.DB.Preload("Characters").First(&set, "id = ?", chosen).Error; err != nil {
+		return nil, err
+	}
+	return &set, nil
+}
+
+func (s *DailyPuzzleService) requireFuture(date string) error {
+	if _, err := time.Parse("2006-01-02", date); err != nil {
+		return errors.New("invalid date, expected YYYY-MM-DD")
+	}
+	if date <= s.today() {
+		return ErrPastDate
+	}
+	return nil
+}
+
+// Schedule replaces the puzzle for a future date with one built from setID.
+func (s *DailyPuzzleService) Schedule(date string, setID uuid.UUID) (*models.DailyPuzzle, error) {
+	if err := s.requireFuture(date); err != nil {
+		return nil, err
+	}
+	var set models.CharacterSet
+	if err := s.DB.Preload("Characters").First(&set, "id = ?", setID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrSetNotSchedulable
+		}
+		return nil, err
+	}
+	owned := s.OwnerUserID != uuid.Nil && set.UserID == s.OwnerUserID
+	if !(set.Public && set.ReportCount == 0) && !owned {
+		return nil, ErrSetNotSchedulable
+	}
+	if len(set.Characters) < dailyMinSetSize {
+		return nil, ErrSetTooSmall
+	}
+
+	err := s.DB.Transaction(func(tx *gorm.DB) error {
+		if err := deletePuzzleByDate(tx, date); err != nil {
+			return err
+		}
+		p, err := s.buildPuzzle(tx, &set, date, dailySourceSched)
+		if err != nil {
+			return err
+		}
+		if p == nil {
+			return errors.New("puzzle for that date was created concurrently, try again")
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.getByDate(date)
+}
+
+func deletePuzzleByDate(tx *gorm.DB, date string) error {
+	var ids []uuid.UUID
+	if err := tx.Model(&models.DailyPuzzle{}).Where("date = ?", date).Pluck("id", &ids).Error; err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	if err := tx.Where("puzzle_id IN ?", ids).Delete(&models.DailyPuzzleCharacter{}).Error; err != nil {
+		return err
+	}
+	return tx.Where("id IN ?", ids).Delete(&models.DailyPuzzle{}).Error
+}
+
+// Clear removes the puzzle for a future date (Today will auto-pick later).
+func (s *DailyPuzzleService) Clear(date string) error {
+	if err := s.requireFuture(date); err != nil {
+		return err
+	}
+	return s.DB.Transaction(func(tx *gorm.DB) error {
+		return deletePuzzleByDate(tx, date)
+	})
+}
+
+// Reroll rebuilds a future puzzle from the same source set with a new board.
+func (s *DailyPuzzleService) Reroll(date string) (*models.DailyPuzzle, error) {
+	if err := s.requireFuture(date); err != nil {
+		return nil, err
+	}
+	existing, err := s.getByDate(date)
+	if err != nil {
+		return nil, err
+	}
+	if existing.SourceSetID == nil {
+		return nil, ErrSourceSetGone
+	}
+	var set models.CharacterSet
+	if err := s.DB.Preload("Characters").First(&set, "id = ?", *existing.SourceSetID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrSourceSetGone
+		}
+		return nil, err
+	}
+	if len(set.Characters) < dailyMinSetSize {
+		return nil, ErrSetTooSmall
+	}
+	err = s.DB.Transaction(func(tx *gorm.DB) error {
+		if err := deletePuzzleByDate(tx, date); err != nil {
+			return err
+		}
+		p, err := s.buildPuzzle(tx, &set, date, existing.Source)
+		if err != nil {
+			return err
+		}
+		if p == nil {
+			return errors.New("puzzle for that date was created concurrently, try again")
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.getByDate(date)
+}
+
+// Upcoming returns puzzles from today through today+days-1, with characters.
+func (s *DailyPuzzleService) Upcoming(days int) ([]models.DailyPuzzle, error) {
+	if days < 1 {
+		return []models.DailyPuzzle{}, nil
+	}
+	today := s.today()
+	d, err := time.Parse("2006-01-02", today)
+	if err != nil {
+		return nil, err
+	}
+	end := d.AddDate(0, 0, days-1).Format("2006-01-02")
+	var ps []models.DailyPuzzle
+	err = s.preloadChars(s.DB).Where("date >= ? AND date <= ?", today, end).Order("date ASC").Find(&ps).Error
+	if err != nil {
+		return nil, err
+	}
+	for i := range ps {
+		normalizePuzzle(&ps[i])
+	}
+	return ps, nil
+}
