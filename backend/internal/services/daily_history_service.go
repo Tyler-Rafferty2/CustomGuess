@@ -9,14 +9,20 @@ import (
 	"github.com/google/uuid"
 	"github.com/tyler-rafferty2/GuessWho/internal/models"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const (
 	historyPageSize    = 30
 	historyMaxAttempts = 500
+	aiReviewPageSize   = 50
 )
 
-var ErrHistoryFuture = errors.New("date is in the future")
+var (
+	ErrHistoryFuture = errors.New("date is in the future")
+	ErrFlagNoAnswer  = errors.New("no answer for that question on this day")
+	ErrFlagInvalid   = errors.New("invalid questions can't be flagged")
+)
 
 // DailyHistoryService serves admin read views over past daily puzzles.
 type DailyHistoryService struct {
@@ -461,4 +467,273 @@ func (s *DailyHistoryService) Day(date string) (*DayDetail, error) {
 	}
 
 	return d, nil
+}
+
+// SetFlag flags (or unflags) the cached AI answer for a question on a day.
+// The question may be original or normalized text. Both directions are
+// idempotent. It returns the normalized question.
+func (s *DailyHistoryService) SetFlag(date, question string, flagged bool) (string, error) {
+	norm := NormalizeQuestion(question)
+	if _, err := time.Parse("2006-01-02", date); err != nil {
+		return norm, errors.New("invalid date, expected YYYY-MM-DD")
+	}
+	var p models.DailyPuzzle
+	if err := s.DB.Where("date = ?::date", date).First(&p).Error; err != nil {
+		return norm, err
+	}
+	var answers []models.DailyAnswer
+	err := s.DB.Where("puzzle_id = ? AND normalized_question = ?", p.ID, norm).Limit(1).Find(&answers).Error
+	if err != nil {
+		return norm, err
+	}
+	if len(answers) == 0 {
+		return norm, ErrFlagNoAnswer
+	}
+	if answers[0].Verdict == models.VerdictInvalid {
+		return norm, ErrFlagInvalid
+	}
+	if flagged {
+		err = s.DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&models.DailyAnswerFlag{
+			PuzzleID:           p.ID,
+			NormalizedQuestion: norm,
+		}).Error
+	} else {
+		err = s.DB.Where("puzzle_id = ? AND normalized_question = ?", p.ID, norm).
+			Delete(&models.DailyAnswerFlag{}).Error
+	}
+	if err != nil {
+		return norm, err
+	}
+	return norm, nil
+}
+
+// SetStatsRow is one source set's aggregate over every daily it was used for.
+type SetStatsRow struct {
+	SetKey     string  `json:"setKey"`
+	SetName    string  `json:"setName"`
+	TimesUsed  int     `json:"timesUsed"`
+	LastUsed   string  `json:"lastUsed"`
+	Finished   int     `json:"finished"`
+	WinPct     float64 `json:"winPct"` // percent, 0-100
+	AvgScore   float64 `json:"avgScore"`
+	UnclearPct float64 `json:"unclearPct"` // percent, 0-100, over daily_answers rows
+}
+
+// Sets returns per-set stats over puzzles dated today or earlier. Attempt and
+// answer counts are aggregated per puzzle in SQL; the per-puzzle rows are then
+// grouped in Go with historySet so the keys match List exactly.
+func (s *DailyHistoryService) Sets() ([]SetStatsRow, error) {
+	type row struct {
+		Date        string     `gorm:"column:date"`
+		SetName     string     `gorm:"column:set_name"`
+		SourceSetID *uuid.UUID `gorm:"column:source_set_id"`
+		SetExists   bool       `gorm:"column:set_exists"`
+		Finished    int        `gorm:"column:finished"`
+		Wins        int        `gorm:"column:wins"`
+		ScoreSum    int64      `gorm:"column:score_sum"`
+		ScoreN      int        `gorm:"column:score_n"`
+		Answers     int        `gorm:"column:answers"`
+		Unclear     int        `gorm:"column:unclear"`
+	}
+	var rows []row
+	err := s.DB.Raw(`
+		WITH p AS (
+			SELECT id, date, set_name, source_set_id
+			FROM daily_puzzles
+			WHERE date <= ?::date
+		), att AS (
+			SELECT puzzle_id,
+			       COUNT(*) FILTER (WHERE status IN (?, ?)) AS finished,
+			       COUNT(*) FILTER (WHERE status = ?) AS wins,
+			       COALESCE(SUM(score) FILTER (WHERE status = ?), 0) AS score_sum,
+			       COUNT(score) FILTER (WHERE status = ?) AS score_n
+			FROM daily_attempts
+			WHERE puzzle_id IN (SELECT id FROM p)
+			GROUP BY puzzle_id
+		), ans AS (
+			SELECT puzzle_id,
+			       COUNT(*) AS answers,
+			       COUNT(*) FILTER (WHERE verdict = ?) AS unclear
+			FROM daily_answers
+			WHERE puzzle_id IN (SELECT id FROM p)
+			GROUP BY puzzle_id
+		)
+		SELECT TO_CHAR(p.date, 'YYYY-MM-DD') AS date,
+		       p.set_name AS set_name,
+		       p.source_set_id AS source_set_id,
+		       (cs.id IS NOT NULL) AS set_exists,
+		       COALESCE(a.finished, 0) AS finished,
+		       COALESCE(a.wins, 0) AS wins,
+		       COALESCE(a.score_sum, 0) AS score_sum,
+		       COALESCE(a.score_n, 0) AS score_n,
+		       COALESCE(n.answers, 0) AS answers,
+		       COALESCE(n.unclear, 0) AS unclear
+		FROM p
+		LEFT JOIN att a ON a.puzzle_id = p.id
+		LEFT JOIN ans n ON n.puzzle_id = p.id
+		LEFT JOIN character_sets cs ON cs.id = p.source_set_id
+		ORDER BY p.date DESC`,
+		DailyDate(s.now()),
+		dailyStatusWon, dailyStatusLost, dailyStatusWon, dailyStatusWon, dailyStatusWon,
+		models.VerdictUnclear,
+	).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+
+	type acc struct {
+		row      SetStatsRow
+		wins     int
+		scoreSum int64
+		scoreN   int
+		answers  int
+		unclear  int
+	}
+	groups := map[string]*acc{}
+	var order []string
+	for _, r := range rows { // newest first, so the first row sets LastUsed and the name
+		name, key := historySet(r.SetName, r.SourceSetID, r.SetExists)
+		g, ok := groups[key]
+		if !ok {
+			g = &acc{row: SetStatsRow{SetKey: key, SetName: name, LastUsed: normalizeDate(r.Date)}}
+			groups[key] = g
+			order = append(order, key)
+		}
+		g.row.TimesUsed++
+		g.row.Finished += r.Finished
+		g.wins += r.Wins
+		g.scoreSum += r.ScoreSum
+		g.scoreN += r.ScoreN
+		g.answers += r.Answers
+		g.unclear += r.Unclear
+	}
+
+	out := make([]SetStatsRow, 0, len(order))
+	for _, key := range order {
+		g := groups[key]
+		g.row.WinPct = pct(g.wins, g.row.Finished)
+		if g.scoreN > 0 {
+			g.row.AvgScore = float64(g.scoreSum) / float64(g.scoreN)
+		}
+		g.row.UnclearPct = pct(g.unclear, g.answers)
+		out = append(out, g.row)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].TimesUsed != out[j].TimesUsed {
+			return out[i].TimesUsed > out[j].TimesUsed
+		}
+		return out[i].LastUsed > out[j].LastUsed
+	})
+	return out, nil
+}
+
+// AITotals summarizes AI verdict quality over daily_answers rows (one per
+// distinct question per day), unweighted.
+type AITotals struct {
+	Answers    int     `json:"answers"`
+	Flagged    int     `json:"flagged"`
+	Accuracy   float64 `json:"accuracy"`   // fraction, 0-1
+	UnclearPct float64 `json:"unclearPct"` // percent, 0-100
+	InvalidPct float64 `json:"invalidPct"` // percent, 0-100
+}
+
+// FlaggedAnswer is one flagged AI answer. Question is the normalized text.
+type FlaggedAnswer struct {
+	Date        string    `json:"date"`
+	Number      int       `json:"number"`
+	Question    string    `json:"question"`
+	Verdict     string    `json:"verdict"`
+	HiddenName  string    `json:"hiddenName"`
+	HiddenImage string    `json:"hiddenImage"`
+	FlaggedAt   time.Time `json:"flaggedAt"`
+}
+
+// AIReview returns AI totals over puzzles dated today or earlier, plus one
+// page (50) of flagged answers, newest flag first.
+func (s *DailyHistoryService) AIReview(page int) (AITotals, []FlaggedAnswer, bool, error) {
+	if page < 1 {
+		page = 1
+	}
+	today := DailyDate(s.now())
+
+	var t struct {
+		Answers int `gorm:"column:answers"`
+		Invalid int `gorm:"column:invalid"`
+		Unclear int `gorm:"column:unclear"`
+		Flagged int `gorm:"column:flagged"`
+	}
+	err := s.DB.Raw(`
+		SELECT COUNT(*) AS answers,
+		       COUNT(*) FILTER (WHERE a.verdict = ?) AS invalid,
+		       COUNT(*) FILTER (WHERE a.verdict = ?) AS unclear,
+		       COUNT(f.puzzle_id) FILTER (WHERE a.verdict <> ?) AS flagged
+		FROM daily_answers a
+		JOIN daily_puzzles p ON p.id = a.puzzle_id
+		LEFT JOIN daily_answer_flags f
+		       ON f.puzzle_id = a.puzzle_id AND f.normalized_question = a.normalized_question
+		WHERE p.date <= ?::date`,
+		models.VerdictInvalid, models.VerdictUnclear, models.VerdictInvalid, today,
+	).Scan(&t).Error
+	if err != nil {
+		return AITotals{}, nil, false, err
+	}
+	totals := AITotals{
+		Answers:    t.Answers,
+		Flagged:    t.Flagged,
+		Accuracy:   1,
+		UnclearPct: pct(t.Unclear, t.Answers),
+		InvalidPct: pct(t.Invalid, t.Answers),
+	}
+	if denom := t.Answers - t.Invalid; denom > 0 {
+		totals.Accuracy = 1 - float64(t.Flagged)/float64(denom)
+	}
+
+	type flagRow struct {
+		Date        string    `gorm:"column:date"`
+		Number      int       `gorm:"column:number"`
+		Question    string    `gorm:"column:question"`
+		Verdict     string    `gorm:"column:verdict"`
+		HiddenName  string    `gorm:"column:hidden_name"`
+		HiddenImage string    `gorm:"column:hidden_image"`
+		FlaggedAt   time.Time `gorm:"column:flagged_at"`
+	}
+	var rows []flagRow
+	err = s.DB.Raw(`
+		SELECT TO_CHAR(p.date, 'YYYY-MM-DD') AS date,
+		       p.number AS number,
+		       f.normalized_question AS question,
+		       a.verdict AS verdict,
+		       COALESCE(c.name, '') AS hidden_name,
+		       COALESCE(c.image, '') AS hidden_image,
+		       f.created_at AS flagged_at
+		FROM daily_answer_flags f
+		JOIN daily_puzzles p ON p.id = f.puzzle_id
+		JOIN daily_answers a
+		  ON a.puzzle_id = f.puzzle_id AND a.normalized_question = f.normalized_question
+		LEFT JOIN daily_puzzle_characters c ON c.id = p.hidden_character_id
+		WHERE p.date <= ?::date
+		ORDER BY f.created_at DESC, p.date DESC, f.normalized_question ASC
+		LIMIT ? OFFSET ?`,
+		today, aiReviewPageSize+1, (page-1)*aiReviewPageSize,
+	).Scan(&rows).Error
+	if err != nil {
+		return AITotals{}, nil, false, err
+	}
+	hasMore := len(rows) > aiReviewPageSize
+	if hasMore {
+		rows = rows[:aiReviewPageSize]
+	}
+	list := make([]FlaggedAnswer, 0, len(rows))
+	for _, r := range rows {
+		list = append(list, FlaggedAnswer{
+			Date:        normalizeDate(r.Date),
+			Number:      r.Number,
+			Question:    r.Question,
+			Verdict:     r.Verdict,
+			HiddenName:  r.HiddenName,
+			HiddenImage: r.HiddenImage,
+			FlaggedAt:   r.FlaggedAt,
+		})
+	}
+	return totals, list, hasMore, nil
 }

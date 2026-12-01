@@ -331,3 +331,158 @@ func TestHistoryDay_NotFoundAndFuture(t *testing.T) {
 		t.Fatalf("future date: err = %v, want ErrHistoryFuture", err)
 	}
 }
+
+func seedHistoryAnswer(t *testing.T, db *gorm.DB, puzzleID uuid.UUID, norm, verdict string) {
+	t.Helper()
+	if err := db.Create(&models.DailyAnswer{PuzzleID: puzzleID, NormalizedQuestion: norm, Verdict: verdict}).Error; err != nil {
+		t.Fatalf("seed answer: %v", err)
+	}
+}
+
+func TestSetFlag_Rules(t *testing.T) {
+	s := newHistoryTestService(t)
+	date := "2026-12-05"
+	p := seedHistoryPuzzle(t, s.DB, date, nil, "flag", 3)
+	seedHistoryAttempt(t, s.DB, p.ID, uuid.New(), "in_progress", 0, nil, []models.DailyQuestion{
+		{Question: "Glasses?", Verdict: "yes", Counted: true},
+	}, dailyTestNow, 0)
+	seedHistoryAnswer(t, s.DB, p.ID, "glasses", "yes")
+	seedHistoryAnswer(t, s.DB, p.ID, "what is love", "invalid")
+
+	norm, err := s.SetFlag(date, "Glasses?", true)
+	if err != nil || norm != "glasses" {
+		t.Fatalf("flag: norm=%q err=%v", norm, err)
+	}
+	if _, err := s.SetFlag(date, "glasses", true); err != nil {
+		t.Fatalf("second flag should be idempotent: %v", err)
+	}
+	if n := countDailyRows(t, s.DB, &models.DailyAnswerFlag{}, "puzzle_id = ?", p.ID); n != 1 {
+		t.Fatalf("flag rows = %d, want 1", n)
+	}
+	d, err := s.Day(date)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Questions) != 1 || !d.Questions[0].Flagged {
+		t.Fatalf("questions after flag = %+v", d.Questions)
+	}
+
+	if _, err := s.SetFlag(date, "Glasses?", false); err != nil {
+		t.Fatalf("unflag: %v", err)
+	}
+	if _, err := s.SetFlag(date, "Glasses?", false); err != nil {
+		t.Fatalf("second unflag should be idempotent: %v", err)
+	}
+	d, err = s.Day(date)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Questions) != 1 || d.Questions[0].Flagged {
+		t.Fatalf("questions after unflag = %+v", d.Questions)
+	}
+
+	if _, err := s.SetFlag(date, "Is it a dog?", true); !errors.Is(err, ErrFlagNoAnswer) {
+		t.Fatalf("unknown question: err = %v, want ErrFlagNoAnswer", err)
+	}
+	if _, err := s.SetFlag(date, "What is love?", true); !errors.Is(err, ErrFlagInvalid) {
+		t.Fatalf("invalid verdict: err = %v, want ErrFlagInvalid", err)
+	}
+	if _, err := s.SetFlag("2026-12-01", "Glasses?", true); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("missing date: err = %v, want ErrRecordNotFound", err)
+	}
+}
+
+func TestSets_GroupingAndRates(t *testing.T) {
+	s := newHistoryTestService(t)
+	set := seedDailySet(t, s.DB, uuid.New(), "setA", true, 0, 12)
+	d1 := seedHistoryPuzzle(t, s.DB, "2026-12-08", &set.ID, "setA", 0)
+	d2 := seedHistoryPuzzle(t, s.DB, "2026-12-09", &set.ID, "setA", 0)
+	future := seedHistoryPuzzle(t, s.DB, "2026-12-11", &set.ID, "setA", 0) // excluded
+	old := seedHistoryPuzzle(t, s.DB, "2026-12-07", nil, "old", 0)
+
+	seedHistoryAttempt(t, s.DB, d1.ID, uuid.New(), "won", 2, nil, nil, dailyTestNow, 60)
+	seedHistoryAttempt(t, s.DB, d1.ID, uuid.New(), "lost", 0, nil, nil, dailyTestNow, 60)
+	seedHistoryAttempt(t, s.DB, d1.ID, uuid.New(), "in_progress", 0, nil, nil, dailyTestNow, 0)
+	seedHistoryAttempt(t, s.DB, d2.ID, uuid.New(), "won", 4, nil, nil, dailyTestNow, 60)
+	seedHistoryAttempt(t, s.DB, future.ID, uuid.New(), "lost", 0, nil, nil, dailyTestNow, 60)
+	seedHistoryAttempt(t, s.DB, old.ID, uuid.New(), "won", 1, nil, nil, dailyTestNow, 60)
+
+	seedHistoryAnswer(t, s.DB, d1.ID, "hat", "yes")
+	seedHistoryAnswer(t, s.DB, d1.ID, "smiling", "unclear")
+	seedHistoryAnswer(t, s.DB, d2.ID, "hat", "no")
+	seedHistoryAnswer(t, s.DB, d2.ID, "glasses", "no")
+	seedHistoryAnswer(t, s.DB, future.ID, "beard", "unclear") // excluded
+
+	rows, err := s.Sets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("expected 2 set rows, got %+v", rows)
+	}
+	a := rows[0]
+	if a.SetKey != set.ID.String() || a.SetName != "setA" || a.TimesUsed != 2 || a.LastUsed != "2026-12-09" {
+		t.Fatalf("setA row = %+v", a)
+	}
+	if a.Finished != 3 || !approx(a.WinPct, 66.67) || !approx(a.AvgScore, 3) || !approx(a.UnclearPct, 25) {
+		t.Fatalf("setA rates = %+v", a)
+	}
+	o := rows[1]
+	if o.SetKey != "name:old" || o.SetName != "old (deleted)" || o.TimesUsed != 1 || o.Finished != 1 || !approx(o.WinPct, 100) || o.UnclearPct != 0 {
+		t.Fatalf("deleted-set row = %+v", o)
+	}
+}
+
+func TestAIReview_Totals(t *testing.T) {
+	s := newHistoryTestService(t)
+	date := "2026-12-05"
+	p := seedHistoryPuzzle(t, s.DB, date, nil, "rev", 3)
+	seedHistoryAnswer(t, s.DB, p.ID, "hat", "yes")
+	seedHistoryAnswer(t, s.DB, p.ID, "glasses", "no")
+	seedHistoryAnswer(t, s.DB, p.ID, "beard", "yes")
+	seedHistoryAnswer(t, s.DB, p.ID, "smiling", "no")
+	seedHistoryAnswer(t, s.DB, p.ID, "is it happy", "unclear")
+	seedHistoryAnswer(t, s.DB, p.ID, "what is love", "invalid")
+	if _, err := s.SetFlag(date, "Hat?", true); err != nil {
+		t.Fatal(err)
+	}
+	// A future puzzle's answers and flags are excluded.
+	fp := seedHistoryPuzzle(t, s.DB, "2026-12-11", nil, "fut", 1)
+	seedHistoryAnswer(t, s.DB, fp.ID, "hat", "yes")
+	if err := s.DB.Create(&models.DailyAnswerFlag{PuzzleID: fp.ID, NormalizedQuestion: "hat"}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	tot, list, more, err := s.AIReview(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tot.Answers != 6 || tot.Flagged != 1 {
+		t.Fatalf("answers/flagged = %d/%d", tot.Answers, tot.Flagged)
+	}
+	if !approx(tot.Accuracy, 0.8) || !approx(tot.InvalidPct, 16.67) || !approx(tot.UnclearPct, 16.67) {
+		t.Fatalf("totals = %+v", tot)
+	}
+	if more || len(list) != 1 {
+		t.Fatalf("list = %+v, hasMore=%v", list, more)
+	}
+	f := list[0]
+	hidden := p.Characters[0] // seedHistoryPuzzle hides chars[0]
+	if f.Date != date || f.Number != p.Number || f.Question != "hat" || f.Verdict != "yes" || f.HiddenName != hidden.Name || f.HiddenImage != hidden.Image || f.FlaggedAt.IsZero() {
+		t.Fatalf("flagged answer = %+v", f)
+	}
+}
+
+func TestAIReview_Empty(t *testing.T) {
+	s := newHistoryTestService(t)
+	tot, list, more, err := s.AIReview(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tot.Answers != 0 || tot.Flagged != 0 || tot.Accuracy != 1 || tot.UnclearPct != 0 || tot.InvalidPct != 0 {
+		t.Fatalf("totals = %+v", tot)
+	}
+	if len(list) != 0 || more {
+		t.Fatalf("list = %+v, hasMore=%v", list, more)
+	}
+}
