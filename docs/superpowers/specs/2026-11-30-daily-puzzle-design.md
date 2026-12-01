@@ -163,3 +163,17 @@ Follow `designSchema.txt` (v3.0) for all UI.
 - Endpoint response shapes beyond what's described.
 - Visual layout details within the design system.
 - Whether to add a `/how-to-play` section for the Daily.
+
+## Amendment 2026-12-01: replacing today's puzzle (owner decision)
+
+Today's puzzle can now be replaced from the admin page. This is useful while `/daily` is hidden for testing, and later if a bad set slips through auto-pick.
+
+- **Admin action:** "Replace today's puzzle" (with a chosen set) or "Re-roll today" (new board from the same source set). It asks for confirmation and shows how many players have started today.
+- **Replacing in one transaction:**
+  - Deletes today's `daily_attempts`, `daily_answers`, `daily_answer_flags` and puzzle characters.
+  - Builds a new board for today. The puzzle number is unchanged. `daily_ai_usages` is kept, because that spend really happened.
+  - Set rules match Schedule: the set must be public and unreported, or owned by `DAILY_OWNER_USER_ID`, and have at least 12 eligible characters.
+- **Players:**
+  - The state view gains `puzzleId`.
+  - If a response's `puzzleId` differs from the one shown, the page reloads and shows "Today's puzzle was changed — here's the new board."
+  - Guest local history is keyed by number and puzzle id, so a replaced day can be played again.
