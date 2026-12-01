@@ -64,6 +64,14 @@ type DailyAnswer struct {
 	CreatedAt          time.Time `json:"created_at"`
 }
 
+// DailyAnswerFlag marks a cached DailyAnswer as an incorrect AI verdict.
+type DailyAnswerFlag struct {
+	PuzzleID           uuid.UUID `gorm:"type:uuid;primaryKey" json:"puzzle_id"`
+	NormalizedQuestion string    `gorm:"primaryKey" json:"normalized_question"`
+	Note               string    `json:"note"`
+	CreatedAt          time.Time `json:"created_at"`
+}
+
 // DailyQuestion is one entry in DailyAttempt.Questions (stored as JSON).
 type DailyQuestion struct {
 	Question string `json:"question"`

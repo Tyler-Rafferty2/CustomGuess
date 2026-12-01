@@ -78,7 +78,7 @@ func TestCleanup_SkipsReferencedCover(t *testing.T) {
 	}
 }
 
-func TestCleanup_SkipsTodayAndFutureDailyImages(t *testing.T) {
+func TestCleanup_SkipsAllDailyPuzzleImages(t *testing.T) {
 	db := openTestDB(t)
 	now := time.Now()
 	mk := func(date, img string) {
@@ -96,7 +96,7 @@ func TestCleanup_SkipsTodayAndFutureDailyImages(t *testing.T) {
 	fs := &fakeStore{}
 	(&ImageCleaner{DB: db, Store: fs}).Cleanup([]string{r2URL("x.png"), r2URL("y.png"), r2URL("z.png")})
 	sort.Strings(fs.keys)
-	if !reflect.DeepEqual(fs.keys, []string{"y.png", "z.png"}) {
+	if !reflect.DeepEqual(fs.keys, []string{"z.png"}) {
 		t.Fatalf("keys = %v", fs.keys)
 	}
 }
