@@ -23,13 +23,15 @@ type fakeAnswerer struct {
 	err      error             // returned as-is if set
 	badOut   bool              // return ("unclear", usage, ErrBadAIOutput)
 	calls    int
+	last     AISubject // subject passed on the most recent call
 }
 
-func (f *fakeAnswerer) Answer(ctx context.Context, imageURL, question string) (string, AIUsage, error) {
+func (f *fakeAnswerer) Answer(ctx context.Context, subj AISubject, question string) (string, AIUsage, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	n := f.calls
 	f.calls++
+	f.last = subj
 	usage := AIUsage{InputTokens: 100, OutputTokens: 5}
 	if f.err != nil {
 		return "", usage, f.err
@@ -97,6 +99,22 @@ func wrongCharacter(p *models.DailyPuzzle) uuid.UUID {
 		}
 	}
 	return uuid.Nil
+}
+
+func TestAsk_PassesSubjectToAI(t *testing.T) {
+	ai := &fakeAnswerer{def: models.VerdictYes}
+	s, p := newDailyGameTest(t, ai)
+	mustAsk(t, s, uuid.New(), "is this country in europe")
+	hidden := findCharacter(p, p.HiddenCharacterID)
+	if hidden == nil {
+		t.Fatal("hidden character missing")
+	}
+	ai.mu.Lock()
+	got := ai.last
+	ai.mu.Unlock()
+	if got.Name != hidden.Name || got.ImageURL != hidden.Image || got.SetName != p.SetName || got.SetName == "" {
+		t.Fatalf("subject = %+v, want name %q image %q set %q", got, hidden.Name, hidden.Image, p.SetName)
+	}
 }
 
 func TestAsk_CachesAcrossPlayers(t *testing.T) {
@@ -234,7 +252,7 @@ func TestAsk_InvalidCap(t *testing.T) {
 // zeroUsageErrAnswerer fails before any tokens are used.
 type zeroUsageErrAnswerer struct{}
 
-func (zeroUsageErrAnswerer) Answer(ctx context.Context, imageURL, question string) (string, AIUsage, error) {
+func (zeroUsageErrAnswerer) Answer(ctx context.Context, subj AISubject, question string) (string, AIUsage, error) {
 	return "", AIUsage{}, errors.New("transport down")
 }
 

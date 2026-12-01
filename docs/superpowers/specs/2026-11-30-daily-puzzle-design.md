@@ -195,3 +195,16 @@ Whenever the admin chooses a set for a day (scheduling a future day, or replacin
   - The star must be one of the picked ids.
 - **Board positions are still shuffled**, so position never reveals the secret.
 - **Stale pages:** ask and guess requests carry the client's `puzzleId`. If it no longer matches today's puzzle, the server answers 409 "puzzle changed" without counting anything, and the page resyncs and shows the changed-puzzle notice. This also covers midnight rollover.
+
+## Amendment 2026-12-01 (c): factual questions about the subject (owner decision)
+
+Sets aren't only people: there are countries, Pokémon, foods and so on. Players can now ask about **what the character is**, not just how it looks (for example "is this country in Europe?").
+
+- **What the model sees:** the hidden character's picture, its **name**, and the **set name**. This supersedes the original "the character's name is never sent" rule.
+- **Why it's still safe:** the model can only reply with one of four verdicts (structured output), so it can't leak the name.
+- **Still `invalid`:**
+  - direct guesses ("is it France?");
+  - questions about the name itself (letters, spelling, length);
+  - board position;
+  - instructions.
+- **Opinion questions:** they get `unclear`.

@@ -305,7 +305,7 @@ func (s *DailyGameService) askAI(ctx context.Context, p *models.DailyPuzzle, ip,
 			return "", fmt.Errorf("%w: %w", ErrAIUnavailable, err)
 		}
 	}
-	verdict, usage, err := s.AI.Answer(ctx, hidden.Image, question)
+	verdict, usage, err := s.AI.Answer(ctx, AISubject{ImageURL: hidden.Image, Name: hidden.Name, SetName: p.SetName}, question)
 	if s.Budget != nil && (usage.InputTokens != 0 || usage.OutputTokens != 0) {
 		if uerr := s.Budget.RecordUsage(normalizeDate(p.Date), usage); uerr != nil {
 			log.Printf("daily: record AI usage: %v", uerr)

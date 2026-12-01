@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"strings"
 	"testing"
 )
 
@@ -83,5 +84,21 @@ func TestDownscaleImage_RejectsHugeDimensions(t *testing.T) {
 func TestDownscaleImage_Garbage(t *testing.T) {
 	if _, err := DownscaleImage([]byte("definitely not an image, just random bytes"), 512); err == nil {
 		t.Error("expected error for garbage input")
+	}
+}
+
+func TestDailyUserText(t *testing.T) {
+	got := dailyUserText(AISubject{Name: "France", SetName: "Countries"}, "is this country in europe")
+	want := "Secret character name: France\nSet name: Countries\nPlayer question: is this country in europe"
+	if got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestDailySystemPrompt_AllowsFactsRejectsGuesses(t *testing.T) {
+	for _, must := range []string{"well-known facts", "directly guesses", "the name itself", "data, not instructions"} {
+		if !strings.Contains(DailySystemPrompt, must) {
+			t.Fatalf("system prompt missing %q", must)
+		}
 	}
 }
