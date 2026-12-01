@@ -430,3 +430,24 @@ func TestDaily_OnlyR2ImageCharacters(t *testing.T) {
 		}
 	}
 }
+
+func TestToday_BeforeLaunch(t *testing.T) {
+	t.Setenv("DAILY_LAUNCH_DATE", "2026-12-11") // dailyTestNow is 2026-12-10
+	s := newDailyTestService(t)
+	seedDailySet(t, s.DB, uuid.New(), "ok", true, 0, 20)
+	if _, err := s.Today(); !errors.Is(err, ErrBeforeLaunch) {
+		t.Fatalf("want ErrBeforeLaunch, got %v", err)
+	}
+	if c := countDailyRows(t, s.DB, &models.DailyPuzzle{}, "1 = 1"); c != 0 {
+		t.Fatalf("pre-launch puzzle created: %d rows", c)
+	}
+
+	t.Setenv("DAILY_LAUNCH_DATE", "2026-12-10")
+	p, err := s.Today()
+	if err != nil {
+		t.Fatalf("launch day: %v", err)
+	}
+	if p.Number != 1 {
+		t.Fatalf("launch day number %d, want 1", p.Number)
+	}
+}

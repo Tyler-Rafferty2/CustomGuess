@@ -119,6 +119,10 @@ func seedFullUser(t *testing.T, db *gorm.DB) uuid.UUID {
 	mustCreate(t, db, &models.PollVote{PollID: "friends", UserID: u.ID, OptionKey: "yes"})
 	mustCreate(t, db, &models.GameFeedback{ID: uuid.New(), LobbyID: l1.ID, UserID: u.ID, Rating: 5})
 
+	puzzleID := uuid.New()
+	mustCreate(t, db, &models.DailyAttempt{PuzzleID: puzzleID, UserID: u.ID, Questions: []byte("[]"), Status: "won", StartedAt: time.Now()})
+	mustCreate(t, db, &models.DailyAttempt{PuzzleID: puzzleID, UserID: o.ID, Questions: []byte("[]"), Status: "lost", StartedAt: time.Now()})
+
 	return u.ID
 }
 
@@ -162,7 +166,7 @@ func TestDeleteAccount_RemovesEverything(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, tbl := range []string{"players", "sessions", "game_records", "set_likes", "set_reports", "poll_votes", "game_feedbacks", "character_sets"} {
+	for _, tbl := range []string{"players", "sessions", "game_records", "set_likes", "set_reports", "poll_votes", "game_feedbacks", "character_sets", "daily_attempts"} {
 		if n := countRows(t, db, tbl, "user_id", uid); n != 0 {
 			t.Errorf("%s has %d rows for user", tbl, n)
 		}
@@ -238,6 +242,9 @@ func TestDeleteAccount_LeavesOtherUsersIntact(t *testing.T) {
 	}
 	if n := countRows(t, db, "sessions", "user_id", other.ID); n != 1 {
 		t.Fatalf("survivor sessions = %d", n)
+	}
+	if n := countRows(t, db, "daily_attempts", "user_id", other.ID); n != 1 {
+		t.Fatalf("survivor daily attempts = %d", n)
 	}
 	var survivorLobby models.Lobby
 	if err := db.First(&survivorLobby, "user_id = ?", other.ID).Error; err != nil {

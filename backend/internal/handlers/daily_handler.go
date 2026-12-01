@@ -36,7 +36,7 @@ func (h *DailyHandler) fail(w http.ResponseWriter, err error) {
 	case errors.Is(err, services.ErrAIUnavailable):
 		log.Printf("daily: AI unavailable: %v", err)
 		writeDailyError(w, http.StatusServiceUnavailable, "The answer machine is resting — try again in a bit.")
-	case errors.Is(err, services.ErrNoEligibleSet):
+	case errors.Is(err, services.ErrNoEligibleSet), errors.Is(err, services.ErrBeforeLaunch):
 		writeDailyError(w, http.StatusServiceUnavailable, "Today's puzzle isn't ready yet.")
 	default:
 		log.Printf("daily: unexpected error: %v", err)

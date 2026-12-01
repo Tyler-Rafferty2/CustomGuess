@@ -250,6 +250,7 @@ func (s *AccountDeletionService) Delete(userID uuid.UUID) error {
 			&models.SetReport{},
 			&models.PollVote{},
 			&models.GameFeedback{},
+			&models.DailyAttempt{},
 		} {
 			if err := tx.Where("user_id = ?", userID).Delete(m).Error; err != nil {
 				return err

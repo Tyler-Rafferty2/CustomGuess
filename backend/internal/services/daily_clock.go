@@ -2,8 +2,10 @@ package services
 
 import (
 	"errors"
+	"log"
 	"os"
 	"strings"
+	"sync"
 	"time"
 	_ "time/tzdata" // embed tz database so we don't depend on host tzdata
 	"unicode"
@@ -35,16 +37,27 @@ func NextRollover(now time.Time) time.Time {
 	return time.Date(ny.Year(), ny.Month(), ny.Day()+1, 0, 0, 0, 0, dailyLoc)
 }
 
+var badLaunchDateOnce sync.Once
+
+// DailyLaunchDate returns DAILY_LAUNCH_DATE as YYYY-MM-DD, or the default when
+// it is unset or malformed (logged once).
+func DailyLaunchDate() string {
+	v := os.Getenv("DAILY_LAUNCH_DATE")
+	if v == "" {
+		return defaultDailyLaunchDate
+	}
+	if _, err := time.Parse("2006-01-02", v); err != nil {
+		badLaunchDateOnce.Do(func() {
+			log.Printf("daily: DAILY_LAUNCH_DATE %q is not YYYY-MM-DD; using %s", v, defaultDailyLaunchDate)
+		})
+		return defaultDailyLaunchDate
+	}
+	return v
+}
+
 // PuzzleNumber returns days since DAILY_LAUNCH_DATE + 1, minimum 1.
 func PuzzleNumber(date string) int {
-	launchStr := os.Getenv("DAILY_LAUNCH_DATE")
-	if launchStr == "" {
-		launchStr = defaultDailyLaunchDate
-	}
-	launch, err := time.Parse("2006-01-02", launchStr)
-	if err != nil {
-		launch, _ = time.Parse("2006-01-02", defaultDailyLaunchDate)
-	}
+	launch, _ := time.Parse("2006-01-02", DailyLaunchDate())
 	d, err := time.Parse("2006-01-02", date)
 	if err != nil {
 		return 1

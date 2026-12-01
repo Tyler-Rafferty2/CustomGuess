@@ -64,3 +64,14 @@ func TestValidateQuestion(t *testing.T) {
 		t.Fatalf("got %q, %v", q, err)
 	}
 }
+
+func TestDailyLaunchDate_Malformed(t *testing.T) {
+	t.Setenv("DAILY_LAUNCH_DATE", "12/01/2026")
+	if got := DailyLaunchDate(); got != defaultDailyLaunchDate {
+		t.Fatalf("got %q want default", got)
+	}
+	t.Setenv("DAILY_LAUNCH_DATE", "2027-01-05")
+	if got := DailyLaunchDate(); got != "2027-01-05" {
+		t.Fatalf("got %q", got)
+	}
+}

@@ -29,6 +29,7 @@ var (
 	ErrSetTooSmall       = errors.New("set needs at least 12 characters")
 	ErrNoEligibleSet     = errors.New("no eligible set for the daily puzzle")
 	ErrSourceSetGone     = errors.New("source set no longer exists")
+	ErrBeforeLaunch      = errors.New("the daily puzzle has not launched yet")
 )
 
 // DailyPuzzleService builds, schedules and serves daily puzzles.
@@ -182,9 +183,14 @@ func (s *DailyPuzzleService) getByDate(date string) (*models.DailyPuzzle, error)
 	return &p, nil
 }
 
-// Today returns today's puzzle, auto-building one if none exists.
+// Today returns today's puzzle, auto-building one if none exists. Before
+// DAILY_LAUNCH_DATE it returns ErrBeforeLaunch, so pre-launch days don't all
+// become puzzle #1.
 func (s *DailyPuzzleService) Today() (*models.DailyPuzzle, error) {
 	date := s.today()
+	if date < DailyLaunchDate() {
+		return nil, ErrBeforeLaunch
+	}
 	p, err := s.getByDate(date)
 	if err == nil {
 		return p, nil
