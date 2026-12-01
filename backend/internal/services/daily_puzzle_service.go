@@ -307,6 +307,34 @@ func (s *DailyPuzzleService) Schedule(date string, setID uuid.UUID) (*models.Dai
 	if err := s.requireFuture(date); err != nil {
 		return nil, err
 	}
+	set, err := s.loadSchedulableSet(setID)
+	if err != nil {
+		return nil, err
+	}
+
+	err = s.DB.Transaction(func(tx *gorm.DB) error {
+		if err := deletePuzzleByDate(tx, date); err != nil {
+			return err
+		}
+		p, err := s.buildPuzzle(tx, set, date, dailySourceSched)
+		if err != nil {
+			return err
+		}
+		if p == nil {
+			return errors.New("puzzle for that date was created concurrently, try again")
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.getByDate(date)
+}
+
+// loadSchedulableSet loads setID with its characters and checks the schedule
+// rules: public and unreported (or owned by DAILY_OWNER_USER_ID), with at
+// least dailyMinSetSize eligible characters.
+func (s *DailyPuzzleService) loadSchedulableSet(setID uuid.UUID) (*models.CharacterSet, error) {
 	var set models.CharacterSet
 	if err := s.DB.Preload("Characters").First(&set, "id = ?", setID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -321,17 +349,74 @@ func (s *DailyPuzzleService) Schedule(date string, setID uuid.UUID) (*models.Dai
 	if len(dailyCharacters(&set)) < dailyMinSetSize {
 		return nil, ErrSetTooSmall
 	}
+	return &set, nil
+}
 
-	err := s.DB.Transaction(func(tx *gorm.DB) error {
+// ReplaceToday rebuilds today's puzzle. A nil setID re-rolls from today's
+// current source set; otherwise setID must pass the Schedule rules. Today's
+// attempts, cached answers, answer flags and characters are deleted in the
+// same transaction; the puzzle number is unchanged and daily_ai_usages is kept.
+// With no puzzle yet today, a nil setID returns gorm.ErrRecordNotFound.
+func (s *DailyPuzzleService) ReplaceToday(setID *uuid.UUID) (*models.DailyPuzzle, error) {
+	date := s.today()
+	existing, err := s.getByDate(date)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
+	if existing == nil {
+		if setID == nil {
+			return nil, gorm.ErrRecordNotFound
+		}
+		if date < DailyLaunchDate() {
+			return nil, ErrBeforeLaunch
+		}
+	}
+
+	var set *models.CharacterSet
+	source := dailySourceSched
+	if setID != nil {
+		if set, err = s.loadSchedulableSet(*setID); err != nil {
+			return nil, err
+		}
+	} else {
+		source = existing.Source
+		if existing.SourceSetID == nil {
+			return nil, ErrSourceSetGone
+		}
+		var src models.CharacterSet
+		if err := s.DB.Preload("Characters").First(&src, "id = ?", *existing.SourceSetID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, ErrSourceSetGone
+			}
+			return nil, err
+		}
+		if len(dailyCharacters(&src)) < dailyMinSetSize {
+			return nil, ErrSetTooSmall
+		}
+		set = &src
+	}
+
+	err = s.DB.Transaction(func(tx *gorm.DB) error {
+		var ids []uuid.UUID
+		if err := tx.Model(&models.DailyPuzzle{}).Where("date = ?", date).Pluck("id", &ids).Error; err != nil {
+			return err
+		}
+		if len(ids) > 0 {
+			for _, m := range []any{&models.DailyAttempt{}, &models.DailyAnswer{}, &models.DailyAnswerFlag{}} {
+				if err := tx.Where("puzzle_id IN ?", ids).Delete(m).Error; err != nil {
+					return err
+				}
+			}
+		}
 		if err := deletePuzzleByDate(tx, date); err != nil {
 			return err
 		}
-		p, err := s.buildPuzzle(tx, &set, date, dailySourceSched)
+		p, err := s.buildPuzzle(tx, set, date, source)
 		if err != nil {
 			return err
 		}
 		if p == nil {
-			return errors.New("puzzle for that date was created concurrently, try again")
+			return errors.New("puzzle for today was created concurrently, try again")
 		}
 		return nil
 	})
@@ -339,6 +424,16 @@ func (s *DailyPuzzleService) Schedule(date string, setID uuid.UUID) (*models.Dai
 		return nil, err
 	}
 	return s.getByDate(date)
+}
+
+// TodayAttemptCount returns how many attempts exist for today's puzzle (0 if
+// there is no puzzle yet).
+func (s *DailyPuzzleService) TodayAttemptCount() (int64, error) {
+	var n int64
+	err := s.DB.Model(&models.DailyAttempt{}).
+		Where("puzzle_id IN (?)", s.DB.Model(&models.DailyPuzzle{}).Select("id").Where("date = ?", s.today())).
+		Count(&n).Error
+	return n, err
 }
 
 func deletePuzzleByDate(tx *gorm.DB, date string) error {

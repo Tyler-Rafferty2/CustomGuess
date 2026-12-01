@@ -50,6 +50,7 @@ type DailyCharacterView struct {
 }
 
 type DailyStateView struct {
+	PuzzleID         uuid.UUID              `json:"puzzleId"`
 	Number           int                    `json:"number"`
 	Date             string                 `json:"date"`
 	SetName          string                 `json:"setName"`
@@ -228,6 +229,7 @@ func (s *DailyGameService) buildState(p *models.DailyPuzzle, a *models.DailyAtte
 	sort.Slice(board, func(i, j int) bool { return board[i].ID.String() < board[j].ID.String() })
 
 	v := DailyStateView{
+		PuzzleID:      p.ID,
 		Number:        p.Number,
 		Date:          normalizeDate(p.Date),
 		SetName:       p.SetName,

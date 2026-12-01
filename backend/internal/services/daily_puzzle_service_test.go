@@ -463,3 +463,184 @@ func TestToday_BeforeLaunch(t *testing.T) {
 		t.Fatalf("launch day number %d, want 1", p.Number)
 	}
 }
+
+// seedPuzzleActivity inserts one attempt, one cached answer and one flag for
+// puzzleID.
+func seedPuzzleActivity(t *testing.T, db *gorm.DB, puzzleID uuid.UUID) {
+	t.Helper()
+	err := db.Exec(`INSERT INTO daily_attempts (id, puzzle_id, user_id, questions, status, started_at)
+		VALUES (?, ?, ?, '[]'::jsonb, 'in_progress', ?)`, uuid.New(), puzzleID, uuid.New(), dailyTestNow).Error
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&models.DailyAnswer{PuzzleID: puzzleID, NormalizedQuestion: "hat", Verdict: "yes"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&models.DailyAnswerFlag{PuzzleID: puzzleID, NormalizedQuestion: "hat"}).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReplaceToday_ClearsTodayOnly(t *testing.T) {
+	s := newDailyTestService(t)
+	owner := uuid.New()
+	s.OwnerUserID = owner
+	other := uuid.New()
+	first := seedDailySet(t, s.DB, other, "first", true, 0, 20)
+	second := seedDailySet(t, s.DB, other, "second", true, 0, 20)
+	othersPrivate := seedDailySet(t, s.DB, other, "theirs", false, 0, 20)
+	tiny := seedDailySet(t, s.DB, other, "tiny", true, 0, 10)
+
+	// Tomorrow's puzzle with its own activity must survive.
+	tomorrow, err := s.Schedule("2026-12-11", first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedPuzzleActivity(t, s.DB, tomorrow.ID)
+
+	old, err := s.Today()
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedPuzzleActivity(t, s.DB, old.ID)
+	if err := s.DB.Create(&models.DailyAIUsage{Date: "2026-12-10", Calls: 7, InputTokens: 100}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.TodayAttemptCount(); err != nil || n != 1 {
+		t.Fatalf("attempt count before: %d %v", n, err)
+	}
+
+	// Rules match Schedule.
+	if _, err := s.ReplaceToday(&othersPrivate.ID); !errors.Is(err, ErrSetNotSchedulable) {
+		t.Fatalf("private: %v", err)
+	}
+	missing := uuid.New()
+	if _, err := s.ReplaceToday(&missing); !errors.Is(err, ErrSetNotSchedulable) {
+		t.Fatalf("missing: %v", err)
+	}
+	if _, err := s.ReplaceToday(&tiny.ID); !errors.Is(err, ErrSetTooSmall) {
+		t.Fatalf("tiny: %v", err)
+	}
+	if c := countDailyRows(t, s.DB, &models.DailyAttempt{}, "puzzle_id = ?", old.ID); c != 1 {
+		t.Fatalf("rejected replace touched attempts: %d", c)
+	}
+
+	p, err := s.ReplaceToday(&second.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.ID == old.ID {
+		t.Fatal("puzzle id not changed")
+	}
+	if p.Number != old.Number || p.Date != "2026-12-10" {
+		t.Fatalf("number/date changed: %d %s (was %d)", p.Number, p.Date, old.Number)
+	}
+	if p.Source != "scheduled" || p.SourceSetID == nil || *p.SourceSetID != second.ID {
+		t.Fatalf("source: %q %v", p.Source, p.SourceSetID)
+	}
+	if len(p.Characters) != dailyBoardSize {
+		t.Fatalf("want %d characters, got %d", dailyBoardSize, len(p.Characters))
+	}
+	if c := countDailyRows(t, s.DB, &models.DailyPuzzle{}, "date = ?", "2026-12-10"); c != 1 {
+		t.Fatalf("want 1 puzzle today, got %d", c)
+	}
+	for name, m := range map[string]any{
+		"characters": &models.DailyPuzzleCharacter{},
+		"attempts":   &models.DailyAttempt{},
+		"answers":    &models.DailyAnswer{},
+		"flags":      &models.DailyAnswerFlag{},
+	} {
+		if c := countDailyRows(t, s.DB, m, "puzzle_id = ?", old.ID); c != 0 {
+			t.Fatalf("old %s left: %d", name, c)
+		}
+	}
+	for name, m := range map[string]any{
+		"attempts": &models.DailyAttempt{},
+		"answers":  &models.DailyAnswer{},
+		"flags":    &models.DailyAnswerFlag{},
+	} {
+		if c := countDailyRows(t, s.DB, m, "puzzle_id = ?", tomorrow.ID); c != 1 {
+			t.Fatalf("tomorrow's %s touched: %d", name, c)
+		}
+	}
+	if c := countDailyRows(t, s.DB, &models.DailyPuzzleCharacter{}, "puzzle_id = ?", tomorrow.ID); c != dailyBoardSize {
+		t.Fatalf("tomorrow's characters touched: %d", c)
+	}
+	if c := countDailyRows(t, s.DB, &models.DailyAIUsage{}, "date = ? AND calls = 7", "2026-12-10"); c != 1 {
+		t.Fatalf("ai usage row touched: %d", c)
+	}
+	if n, err := s.TodayAttemptCount(); err != nil || n != 0 {
+		t.Fatalf("attempt count after: %d %v", n, err)
+	}
+}
+
+func TestReplaceToday_RerollKeepsSource(t *testing.T) {
+	s := newDailyTestService(t)
+	s.Rand = rand.New(rand.NewPCG(3, 4))
+	seedDailySet(t, s.DB, uuid.New(), "pub", true, 0, 30)
+
+	old, err := s.Today()
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedPuzzleActivity(t, s.DB, old.ID)
+
+	p, err := s.ReplaceToday(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.ID == old.ID || p.Number != old.Number {
+		t.Fatalf("id/number: %v %d (was %v %d)", p.ID, p.Number, old.ID, old.Number)
+	}
+	if p.SourceSetID == nil || old.SourceSetID == nil || *p.SourceSetID != *old.SourceSetID {
+		t.Fatalf("source set changed: %v -> %v", old.SourceSetID, p.SourceSetID)
+	}
+	if p.Source != old.Source || p.Source != "auto" {
+		t.Fatalf("source kind %q (was %q)", p.Source, old.Source)
+	}
+	if len(p.Characters) != dailyBoardSize {
+		t.Fatalf("want %d characters, got %d", dailyBoardSize, len(p.Characters))
+	}
+	if c := countDailyRows(t, s.DB, &models.DailyAttempt{}, "1 = 1"); c != 0 {
+		t.Fatalf("attempts left: %d", c)
+	}
+	if c := countDailyRows(t, s.DB, &models.DailyPuzzleCharacter{}, "1 = 1"); c != dailyBoardSize {
+		t.Fatalf("old characters left: %d", c)
+	}
+}
+
+func TestReplaceToday_NoPuzzleYet(t *testing.T) {
+	s := newDailyTestService(t)
+	set := seedDailySet(t, s.DB, uuid.New(), "pub", true, 0, 20)
+
+	if n, err := s.TodayAttemptCount(); err != nil || n != 0 {
+		t.Fatalf("attempt count: %d %v", n, err)
+	}
+	if _, err := s.ReplaceToday(nil); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatalf("want ErrRecordNotFound, got %v", err)
+	}
+	p, err := s.ReplaceToday(&set.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Date != "2026-12-10" || p.Number != PuzzleNumber("2026-12-10") || len(p.Characters) != dailyBoardSize {
+		t.Fatalf("built puzzle: %+v", p)
+	}
+}
+
+func TestReplaceToday_SourceSetGone(t *testing.T) {
+	s := newDailyTestService(t)
+	set := seedDailySet(t, s.DB, uuid.New(), "pub", true, 0, 20)
+	if _, err := s.Today(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB.Where("set_id = ?", set.ID).Delete(&models.Character{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB.Delete(&models.CharacterSet{}, "id = ?", set.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ReplaceToday(nil); !errors.Is(err, ErrSourceSetGone) {
+		t.Fatalf("want ErrSourceSetGone, got %v", err)
+	}
+}
