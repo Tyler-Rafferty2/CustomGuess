@@ -622,6 +622,7 @@ func (h *AdminHandler) GetDaily(w http.ResponseWriter, r *http.Request) {
 		"days": list,
 		"usage": map[string]any{
 			"calls":        u.Calls,
+			"limit":        h.Budget.GlobalLimit,
 			"inputTokens":  u.InputTokens,
 			"outputTokens": u.OutputTokens,
 			"estUsd":       estUsd,

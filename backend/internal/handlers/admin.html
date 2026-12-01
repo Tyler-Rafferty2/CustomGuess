@@ -1173,7 +1173,7 @@ async function loadDaily() {
     const d = await apiFetch('/admin/daily');
     const u = d.usage;
     document.getElementById('daily-usage').textContent =
-      `Today: ${u.calls} AI calls · ~$${u.estUsd.toFixed(2)}`;
+      `Today: ${u.calls} / ${u.limit} AI calls ·~$${u.estUsd.toFixed(2)}`;
     document.getElementById('daily-tbody').innerHTML = d.days.map((day, i) => {
       const p = day.puzzle;
       const isToday = i === 0;
