@@ -150,22 +150,22 @@ export default function DailyBoard({
            out. A card is ~square, so width = fit-h * cols / rows. Faces never
            shrink below ~80px (240px grid) and cap at 240px on big screens. */
         .dboard {
-          --fit-h: calc(100dvh - 296px - env(safe-area-inset-bottom));
+          --fit-h: calc(100dvh - 284px - env(safe-area-inset-bottom));
           list-style: none; margin: 0 auto; padding: 0; width: 100%;
           max-width: max(240px, min(100%, calc(var(--fit-h) * 3 / 4)));
           display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
         }
         @media (min-width: 640px) {
           .dboard {
-            --fit-h: calc(100dvh - 312px - env(safe-area-inset-bottom));
+            --fit-h: calc(100dvh - 288px - env(safe-area-inset-bottom));
             max-width: max(320px, min(100%, 996px, calc(var(--fit-h) * 4 / 3)));
             grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px;
           }
         }
         /* No bottom tab bar above 768px (navbar.js). */
-        @media (min-width: 769px) { .dboard { --fit-h: calc(100dvh - 262px); } }
+        @media (min-width: 769px) { .dboard { --fit-h: calc(100dvh - 238px); } }
         /* Desktop: question panel is a side column, no pinned dock. */
-        @media (min-width: 1024px) { .dboard { --fit-h: calc(100dvh - 222px); } }
+        @media (min-width: 1024px) { .dboard { --fit-h: calc(100dvh - 190px); } }
         .dboard__cell { min-width: 0; }
 
         .dcard {
