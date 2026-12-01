@@ -130,7 +130,7 @@ Follow `designSchema.txt` (v3.0) for all UI.
 
 - **`/daily` page** (new App Router route):
   - The header shows "Daily #N", the set name, the creator credit, and the question counter `3/6`.
-  - A grid of 12 faces (3 columns on phones, 4 on wider screens), sized so the whole board fits on screen, with names overlaid on the bottom of each picture. Hover (desktop) or long-press (touch) shows an enlarged view of a face. Tap to flip a face down or up. Flip state is local only, kept in `localStorage` per puzzle so a refresh keeps it. Uses the existing card-flip motion (600 ms).
+  - A grid of 12 faces (3 columns on phones, 4 on wider screens), sized so the whole board fits on screen, with names overlaid on the bottom of each picture. There is no enlarged view: the hover/long-press zoom was removed (owner decision 2026-12-01). Tap to flip a face down or up. Flip state is local only, kept in `localStorage` per puzzle so a refresh keeps it. Uses the existing card-flip motion (600 ms).
   - A question input with a send button, and a list of past questions with yes/no/can't-tell/invalid chips.
   - A "Make your guess" button that enters guess mode (tap one face, then confirm). It's forced after 6 counted questions.
   - The result modal shows win/loss, reveals the hidden character, and has the share grid (copy + Web Share API, reusing the existing share-button patterns), stats with a distribution bar chart, and a countdown to the next puzzle.

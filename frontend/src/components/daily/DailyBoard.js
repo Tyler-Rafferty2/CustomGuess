@@ -2,7 +2,6 @@
 import { useEffect, useRef } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { imgUrl } from "@/lib/imgUrl";
-import { useFaceZoom } from "./FaceZoom";
 
 /* Motion tokens — designSchema v3.0 §7 */
 const DUR_SCENE = 0.6;
@@ -39,7 +38,7 @@ function Face({ character, decorative }) {
   );
 }
 
-function DailyCard({ character, flipped, selected, guessMode, finished, mark, reduceMotion, onActivate, zoom }) {
+function DailyCard({ character, flipped, selected, guessMode, finished, mark, reduceMotion, onActivate }) {
   let label = character.name;
   if (mark === "answer") label += ", the hidden character";
   else if (mark === "guess") label += ", your guess";
@@ -53,21 +52,14 @@ function DailyCard({ character, flipped, selected, guessMode, finished, mark, re
     guessMode && "dcard--guessing",
   ].filter(Boolean).join(" ");
 
-  // Finished cards use aria-disabled rather than `disabled` so they still get
-  // pointer events and focus, which the zoom needs.
   return (
     <li className="dboard__cell">
       <button
         type="button"
         data-card=""
         className={cls}
-        {...zoom.bind(character)}
-        onClick={() => {
-          // A long-press opened the zoom: don't also flip/select.
-          if (zoom.consumeClick() || finished) return;
-          onActivate();
-        }}
-        aria-disabled={finished || undefined}
+        onClick={onActivate}
+        disabled={finished}
         aria-label={label}
         aria-pressed={finished ? undefined : guessMode ? selected : flipped}
       >
@@ -103,10 +95,9 @@ function DailyCard({ character, flipped, selected, guessMode, finished, mark, re
 
 /**
  * Grid of today's 12 faces, sized to fit the viewport. Tapping flips a face
- * down/up; in guess mode a tap selects it instead. Hover (mouse) or
- * long-press (touch) enlarges a face — see FaceZoom. When the puzzle is
+ * down/up; in guess mode a tap selects it instead. When the puzzle is
  * finished the hidden character is marked (and always shown face up) and the
- * cards can no longer be flipped, though they can still be zoomed.
+ * cards can no longer be flipped.
  */
 export default function DailyBoard({
   board,
@@ -121,7 +112,6 @@ export default function DailyBoard({
 }) {
   const reduceMotion = useReducedMotion();
   const gridRef = useRef(null);
-  const zoom = useFaceZoom();
   const count = board?.length || 0;
 
   // Size the board to the space actually left on screen, measured rather than
@@ -166,7 +156,7 @@ export default function DailyBoard({
     const dir = ARROW_DELTA[e.key];
     const grid = gridRef.current;
     if (!dir || !grid) return;
-    const buttons = Array.from(grid.querySelectorAll("button[data-card]"));
+    const buttons = Array.from(grid.querySelectorAll("button[data-card]:not(:disabled)"));
     const i = buttons.indexOf(document.activeElement);
     if (i < 0) return;
     const cols = getComputedStyle(grid).gridTemplateColumns.split(" ").filter(Boolean).length || 1;
@@ -213,11 +203,10 @@ export default function DailyBoard({
           border-radius: var(--r); cursor: pointer; perspective: 800px;
           font: inherit; color: inherit; text-align: left;
           -webkit-tap-highlight-color: transparent;
-          -webkit-touch-callout: none; user-select: none; -webkit-user-select: none;
           transition: transform 80ms;
         }
-        .dcard[aria-disabled="true"] { cursor: default; }
-        .dcard:active:not([aria-disabled="true"]) { transform: scale(0.98); }
+        .dcard:disabled { cursor: default; }
+        .dcard:active:not(:disabled) { transform: scale(0.98); }
         .dcard:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
         .dcard__inner {
@@ -239,7 +228,7 @@ export default function DailyBoard({
           background: var(--surface-2);
         }
         @media (hover: hover) {
-          .dcard:hover:not([aria-disabled="true"]) .dcard__front { outline-color: var(--border-strong); }
+          .dcard:hover:not(:disabled) .dcard__front { outline-color: var(--border-strong); }
         }
 
         .dcard__img {
@@ -248,7 +237,7 @@ export default function DailyBoard({
         }
         .dcard__img img {
           width: 100%; height: 100%; object-fit: cover; display: block;
-          user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+          user-select: none; -webkit-user-select: none;
         }
         .dcard__back .dcard__img { background: var(--surface-2); }
         .dcard__img--out img { filter: grayscale(1); opacity: 0.35; }
@@ -302,7 +291,7 @@ export default function DailyBoard({
       <ol
         ref={gridRef}
         className="dboard"
-        aria-label={guessMode ? "Board — choose your guess" : "Board — tap a face to flip it down, press Z to enlarge"}
+        aria-label={guessMode ? "Board — choose your guess" : "Board — tap a face to flip it down"}
         onKeyDown={onKeyDown}
       >
         {board.map((c) => {
@@ -322,12 +311,10 @@ export default function DailyBoard({
               mark={mark}
               reduceMotion={reduceMotion}
               onActivate={() => (guessMode ? onSelect(c.id) : onToggleFlip(c.id))}
-              zoom={zoom}
             />
           );
         })}
       </ol>
-      {zoom.layer}
     </>
   );
 }
