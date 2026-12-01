@@ -46,6 +46,12 @@ services:
       - UMAMI_URL=http://umami:3000
       - REDIS_HOST=redis
       - REDIS_PORT=6379
+      # Daily puzzle
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - DAILY_LAUNCH_DATE=${DAILY_LAUNCH_DATE:-2026-12-01}
+      - DAILY_OWNER_USER_ID=${DAILY_OWNER_USER_ID}
+      - DAILY_AI_CALL_LIMIT=${DAILY_AI_CALL_LIMIT:-5000}
+      - DAILY_AI_PER_IP_LIMIT=${DAILY_AI_PER_IP_LIMIT:-60}
     restart: unless-stopped
     depends_on:
       db:
