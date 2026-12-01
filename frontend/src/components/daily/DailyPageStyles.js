@@ -14,7 +14,7 @@ export default function DailyPageStyles() {
         .daily {
           flex: 1; width: 100%; box-sizing: border-box;
           max-width: 1280px; margin: 0 auto;
-          padding: 16px 16px calc(var(--daily-dock-h, 0px) + 24px);
+          padding: 12px 8px calc(var(--daily-dock-h, 0px) + 24px);
           font-family: 'DM Sans', sans-serif; color: var(--text-900);
         }
         @media (min-width: 640px) { .daily { padding-top: 24px; } }
@@ -50,7 +50,7 @@ export default function DailyPageStyles() {
           border-radius: var(--r); font-size: 14px; line-height: 1.6; color: var(--text-600);
         }
 
-        .daily__layout { display: flex; flex-direction: column; gap: 24px; }
+        .daily__layout { display: flex; flex-direction: column; gap: 16px; }
         /* Below desktop the board comes first; the input is pinned in the dock
            and the question log follows the board. */
         @media (max-width: 1023px) { .daily__panel { order: 1; } }
@@ -61,10 +61,10 @@ export default function DailyPageStyles() {
           .daily__board { grid-area: board; }
         }
         .daily__board {
-          padding: 8px; border: 2px solid transparent; border-radius: var(--r);
+          padding: 2px; border: 2px solid transparent; border-radius: var(--r);
           transition: background 250ms, border-color 250ms;
         }
-        @media (min-width: 640px) { .daily__board { padding: 12px; } }
+        @media (min-width: 640px) { .daily__board { padding: 4px; } }
         .daily__board--guess { background: var(--surface-1); border-color: var(--accent-light); }
 
         .daily__state {
