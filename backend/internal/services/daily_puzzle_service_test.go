@@ -644,3 +644,157 @@ func TestReplaceToday_SourceSetGone(t *testing.T) {
 		t.Fatalf("want ErrSourceSetGone, got %v", err)
 	}
 }
+
+func charIDs(cs []models.Character) []uuid.UUID {
+	out := make([]uuid.UUID, len(cs))
+	for i, c := range cs {
+		out[i] = c.ID
+	}
+	return out
+}
+
+func boardNames(p *models.DailyPuzzle) map[string]bool {
+	out := make(map[string]bool, len(p.Characters))
+	for _, c := range p.Characters {
+		out[c.Name] = true
+	}
+	return out
+}
+
+func hiddenCharName(p *models.DailyPuzzle) string {
+	for _, c := range p.Characters {
+		if c.ID == p.HiddenCharacterID {
+			return c.Name
+		}
+	}
+	return ""
+}
+
+func TestSchedulePicked_Full12WithStar(t *testing.T) {
+	s := newDailyTestService(t)
+	set := seedDailySet(t, s.DB, uuid.New(), "pub", true, 0, 20)
+	picked := set.Characters[3:15]
+	star := picked[7]
+
+	p, err := s.SchedulePicked("2026-12-12", set.ID, &BoardPick{CharacterIDs: charIDs(picked), HiddenID: &star.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Characters) != dailyBoardSize {
+		t.Fatalf("want %d characters, got %d", dailyBoardSize, len(p.Characters))
+	}
+	names := boardNames(p)
+	for _, c := range picked {
+		if !names[c.Name] {
+			t.Fatalf("picked %q missing from board", c.Name)
+		}
+	}
+	if got := hiddenCharName(p); got != star.Name {
+		t.Fatalf("hidden %q, want %q", got, star.Name)
+	}
+}
+
+func TestSchedulePicked_PartialNoStar(t *testing.T) {
+	s := newDailyTestService(t)
+	set := seedDailySet(t, s.DB, uuid.New(), "pub", true, 0, 20)
+	picked := set.Characters[:3]
+
+	p, err := s.SchedulePicked("2026-12-12", set.ID, &BoardPick{CharacterIDs: charIDs(picked)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Characters) != dailyBoardSize {
+		t.Fatalf("want %d characters, got %d", dailyBoardSize, len(p.Characters))
+	}
+	names := boardNames(p)
+	if len(names) != dailyBoardSize {
+		t.Fatalf("duplicate faces on board: %v", names)
+	}
+	for _, c := range picked {
+		if !names[c.Name] {
+			t.Fatalf("picked %q missing from board", c.Name)
+		}
+	}
+	if hiddenCharName(p) == "" {
+		t.Fatal("hidden character not on board")
+	}
+}
+
+func TestSchedulePicked_BadPicks(t *testing.T) {
+	s := newDailyTestService(t)
+	set := seedDailySetMixed(t, s.DB, uuid.New(), "pub", true, 0, 20, 2)
+	other := seedDailySet(t, s.DB, uuid.New(), "other", true, 0, 20)
+
+	var good, bad []models.Character
+	for _, c := range set.Characters {
+		if hasDailyImage(c) {
+			good = append(good, c)
+		} else {
+			bad = append(bad, c)
+		}
+	}
+	outside := good[5].ID
+	cases := map[string]*BoardPick{
+		"foreign id":      {CharacterIDs: []uuid.UUID{good[0].ID, other.Characters[0].ID}},
+		"duplicate":       {CharacterIDs: []uuid.UUID{good[0].ID, good[1].ID, good[0].ID}},
+		"13 picks":        {CharacterIDs: charIDs(good[:13])},
+		"star not picked": {CharacterIDs: charIDs(good[:3]), HiddenID: &outside},
+		"star only":       {HiddenID: &outside},
+		"ineligible":      {CharacterIDs: []uuid.UUID{good[0].ID, bad[0].ID}},
+	}
+	for name, pick := range cases {
+		if _, err := s.SchedulePicked("2026-12-12", set.ID, pick); !errors.Is(err, ErrBadPick) {
+			t.Fatalf("%s: want ErrBadPick, got %v", name, err)
+		}
+	}
+	if c := countDailyRows(t, s.DB, &models.DailyPuzzle{}, "date = ?", "2026-12-12"); c != 0 {
+		t.Fatalf("bad pick created a puzzle: %d", c)
+	}
+}
+
+func TestReplaceTodayPicked(t *testing.T) {
+	s := newDailyTestService(t)
+	set := seedDailySet(t, s.DB, uuid.New(), "pub", true, 0, 20)
+	if _, err := s.Today(); err != nil {
+		t.Fatal(err)
+	}
+	picked := set.Characters[:12]
+	star := picked[0]
+
+	if _, err := s.ReplaceTodayPicked(nil, &BoardPick{CharacterIDs: charIDs(picked)}); !errors.Is(err, ErrBadPick) {
+		t.Fatalf("picks without set: %v", err)
+	}
+	p, err := s.ReplaceTodayPicked(&set.ID, &BoardPick{CharacterIDs: charIDs(picked), HiddenID: &star.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := boardNames(p)
+	for _, c := range picked {
+		if !names[c.Name] {
+			t.Fatalf("picked %q missing from board", c.Name)
+		}
+	}
+	if got := hiddenCharName(p); got != star.Name {
+		t.Fatalf("hidden %q, want %q", got, star.Name)
+	}
+}
+
+func TestReroll_RechecksSourceSetRules(t *testing.T) {
+	s := newDailyTestService(t)
+	set := seedDailySet(t, s.DB, uuid.New(), "pub", true, 0, 20)
+	if _, err := s.Today(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Schedule("2026-12-12", set.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB.Model(&models.CharacterSet{}).Where("id = ?", set.ID).Update("report_count", 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Reroll("2026-12-12"); !errors.Is(err, ErrSetNotSchedulable) {
+		t.Fatalf("reroll reported set: %v", err)
+	}
+	if _, err := s.ReplaceToday(nil); !errors.Is(err, ErrSetNotSchedulable) {
+		t.Fatalf("re-roll today reported set: %v", err)
+	}
+}
