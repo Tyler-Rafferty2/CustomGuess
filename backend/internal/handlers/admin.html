@@ -236,6 +236,61 @@ body {
 .daily-actions { display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; }
 .daily-actions .search-input { margin-bottom: 0; width: 220px; height: 30px; font-size: 13px; }
 
+/* Daily History */
+.hist-toolbar { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s4); flex-wrap: wrap; }
+.hist-select {
+  height: 32px; padding: 0 var(--s3);
+  border: 1px solid var(--border-strong); border-radius: var(--r);
+  background: var(--surface-0); color: var(--text-900);
+  font-family: 'DM Sans', sans-serif; font-size: 13px;
+}
+.hist-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hist-row { cursor: pointer; }
+.hist-row:focus-visible td { outline: 2px solid var(--accent); outline-offset: -2px; }
+.hist-more { display: flex; justify-content: center; margin-top: var(--s4); }
+.hist-more[hidden] { display: none; }
+.hist-num { font-variant-numeric: tabular-nums; }
+.hist-sub {
+  font-family: 'Fraunces', serif; font-weight: 700; font-size: 16px;
+  color: var(--text-900); margin: var(--s6) 0 var(--s3);
+}
+.hist-detail-head { display: flex; align-items: center; gap: var(--s4); margin-bottom: var(--s5); flex-wrap: wrap; }
+.hist-detail-title { font-family: 'Fraunces', serif; font-weight: 700; font-size: 18px; color: var(--text-900); }
+.hist-detail-meta { color: var(--text-400); font-size: 13px; }
+.hist-tiles .stat-value { font-size: 24px; }
+.hist-board { display: flex; flex-wrap: wrap; gap: var(--s3); }
+.hist-board .char-thumb img, .hist-board .char-thumb .daily-ph {
+  width: 72px; height: 72px; border-radius: var(--r);
+  border: 2px solid var(--border); background: var(--surface-2); object-fit: cover;
+}
+.hist-board .char-thumb .daily-hidden { border: 3px solid var(--accent); }
+.hist-dist { display: flex; flex-direction: column; gap: var(--s2); max-width: 520px; }
+.hist-dist__row { display: grid; grid-template-columns: 24px 1fr 40px; align-items: center; gap: var(--s2); }
+.hist-dist__label { font-weight: 600; color: var(--text-600); text-align: right; }
+.hist-dist__track { background: var(--surface-1); border-radius: var(--r); height: 20px; overflow: hidden; }
+.hist-dist__bar { background: var(--accent); height: 100%; border-radius: var(--r); min-width: 2px; }
+.hist-dist__bar--x { background: var(--text-400); }
+.hist-dist__n { color: var(--text-600); font-variant-numeric: tabular-nums; font-size: 13px; }
+.chip {
+  display: inline-block; padding: 2px var(--s2); border-radius: var(--r);
+  font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.chip--yes { background: #E8F5EE; color: var(--state-live); }
+.chip--no { background: #FBEAE7; color: var(--state-out); }
+.chip--unclear { background: #FEF3E2; color: #A05C00; }
+.chip--invalid { background: var(--surface-2); color: var(--text-400); }
+.hist-q { color: var(--text-900); word-break: break-word; }
+.hist-attempt-detail td { background: var(--surface-1); }
+.hist-attempt-detail[hidden] { display: none; }
+.hist-seq { list-style: none; display: flex; flex-direction: column; gap: var(--s1); }
+.hist-seq li { display: flex; gap: var(--s2); align-items: baseline; }
+.hist-seq__uncounted { color: var(--text-400); font-size: 12px; }
+.hist-flag-img {
+  width: 40px; height: 40px; border-radius: var(--r); object-fit: cover;
+  background: var(--surface-2); border: 1px solid var(--border); display: block;
+}
+
 /* Pagination */
 .pagination {
   display: flex; align-items: center; gap: var(--s3);
@@ -646,6 +701,91 @@ body {
         <tbody id="daily-tbody"></tbody>
       </table>
     </div>
+
+    <!-- Daily History -->
+    <div class="section-header" style="margin-top:var(--s10)">
+      <div class="section-title">Daily History</div>
+      <button class="btn btn-ghost" onclick="refreshHistory()">Refresh</button>
+    </div>
+    <div class="toggle-group" style="margin-bottom:var(--s4)">
+      <button class="toggle-btn active" id="htab-days" onclick="showHistoryTab('days')">All days</button>
+      <button class="toggle-btn" id="htab-sets" onclick="showHistoryTab('sets')">By set</button>
+      <button class="toggle-btn" id="htab-ai" onclick="showHistoryTab('ai')">AI review</button>
+    </div>
+
+    <div id="hist-pane-days">
+      <div class="hist-toolbar">
+        <label for="hist-set-filter" class="page-info">Set</label>
+        <select id="hist-set-filter" class="hist-select" onchange="renderHistoryList()">
+          <option value="">All sets</option>
+        </select>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>#</th>
+              <th>Set</th>
+              <th>Source</th>
+              <th>Played</th>
+              <th>Won</th>
+              <th>Win %</th>
+              <th>Avg score</th>
+              <th>AI calls</th>
+              <th>Cost</th>
+            </tr>
+          </thead>
+          <tbody id="hist-tbody"></tbody>
+        </table>
+      </div>
+      <div class="hist-more" id="hist-more" hidden>
+        <button class="btn btn-ghost" onclick="loadHistory(true)">Load more</button>
+      </div>
+    </div>
+
+    <div id="hist-pane-sets" hidden>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Set</th>
+              <th>Times used</th>
+              <th>Last used</th>
+              <th>Finished</th>
+              <th>Win %</th>
+              <th>Avg score</th>
+              <th>Can't-tell %</th>
+            </tr>
+          </thead>
+          <tbody id="hist-sets-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div id="hist-pane-ai" hidden>
+      <div class="stats-grid hist-tiles" id="hist-ai-totals"></div>
+      <div class="hist-sub">Flagged answers</div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Hidden</th>
+              <th>Question</th>
+              <th>Answer</th>
+              <th>Day</th>
+              <th>Flagged</th>
+            </tr>
+          </thead>
+          <tbody id="hist-ai-tbody"></tbody>
+        </table>
+      </div>
+      <div class="hist-more" id="hist-ai-more" hidden>
+        <button class="btn btn-ghost" onclick="loadAIReview(true)">Load more</button>
+      </div>
+    </div>
+
+    <div id="hist-pane-day" hidden></div>
   </section>
 
 </main>
@@ -1156,7 +1296,7 @@ function extractSetId(input) {
   return all ? all[all.length - 1] : null;
 }
 
-function dailyImgOk(u) { return /^(https?:\/\/|\/)/i.test(u || ''); }
+function dailyImgOk(u) { return /^(https?:\/\/|\/(?!\/))/i.test(u || ''); }
 
 function dailyStrip(p) {
   return `<div class="daily-strip">` + p.board.map(c => {
@@ -1173,7 +1313,7 @@ async function loadDaily() {
     const d = await apiFetch('/admin/daily');
     const u = d.usage;
     document.getElementById('daily-usage').textContent =
-      `Today: ${u.calls} / ${u.limit} AI calls ·~$${u.estUsd.toFixed(2)}`;
+      `Today: ${u.calls} / ${u.limit} AI calls · ~$${u.estUsd.toFixed(2)}`;
     document.getElementById('daily-tbody').innerHTML = d.days.map((day, i) => {
       const p = day.puzzle;
       const isToday = i === 0;
@@ -1202,7 +1342,7 @@ async function loadDaily() {
     showToast('Failed to load daily schedule: ' + e.message, 'error');
   }
 }
-sectionLoaders.daily = loadDaily;
+sectionLoaders.daily = () => { loadDaily(); loadHistoryOnce(); };
 
 document.getElementById('daily-tbody').addEventListener('click', async (ev) => {
   const btn = ev.target.closest('button[data-act]');
@@ -1230,6 +1370,424 @@ document.getElementById('daily-tbody').addEventListener('click', async (ev) => {
   } finally {
     btn.disabled = false;
   }
+});
+
+// ─── Daily History ────────────────────────────────────────────────────────────
+// All player-entered text (questions, names, labels) is untrusted: every dynamic
+// string goes through escHtml, every image URL through dailyImgOk + escHtml.
+let histRows = [];
+let histPage = 0;
+let histHasMore = false;
+let histLoaded = false;
+let histBusy = false;
+const histSetNames = new Map(); // setKey -> setName, feeds the set filter dropdown
+let histTab = 'days';
+let histSetsLoaded = false;
+let histAIFlagged = [];
+let histAIPage = 0;
+let histAILoaded = false;
+let histAIBusy = false;
+let histDayToken = 0;
+let histOpenDate = null;
+
+const VERDICT_LABELS = { yes: 'yes', no: 'no', unclear: "can't tell", invalid: 'invalid' };
+
+function verdictChip(v) {
+  const cls = VERDICT_LABELS[v] ? v : 'invalid';
+  return `<span class="chip chip--${cls}">${escHtml(VERDICT_LABELS[v] || v || '—')}</span>`;
+}
+function fmtPct(n) { return (Number(n) || 0).toFixed(1) + '%'; }
+function fmtDec(n) { return (Number(n) || 0).toFixed(1); }
+function fmtUsd(n) {
+  const v = Number(n) || 0;
+  return '$' + (v > 0 && v < 1 ? v.toFixed(3) : v.toFixed(2));
+}
+function fmtDur(sec) {
+  if (sec == null) return '—';
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+function histTile(label, value) {
+  return `<div class="stat-card"><div class="stat-label">${escHtml(label)}</div><div class="stat-value">${escHtml(value)}</div></div>`;
+}
+function histSourceBadge(source) {
+  const cls = source === 'scheduled' ? 'sched' : 'auto';
+  return `<span class="badge badge--${cls}">${escHtml(source || 'auto')}</span>`;
+}
+
+function loadHistoryOnce() {
+  if (histLoaded) return;
+  histLoaded = true;
+  loadHistory(false);
+}
+
+function refreshHistory() {
+  histSetsLoaded = false;
+  histAILoaded = false;
+  loadHistory(false);
+  if (histOpenDate) openHistoryDay(histOpenDate);
+  else if (histTab === 'sets') loadHistorySets();
+  else if (histTab === 'ai') loadAIReview(false);
+}
+
+function showHistoryTab(tab) {
+  histTab = tab;
+  histOpenDate = null;
+  histDayToken++;
+  ['days', 'sets', 'ai'].forEach(k => {
+    document.getElementById('htab-' + k).classList.toggle('active', k === tab);
+    document.getElementById('hist-pane-' + k).hidden = k !== tab;
+  });
+  document.getElementById('hist-pane-day').hidden = true;
+  if (tab === 'sets' && !histSetsLoaded) loadHistorySets();
+  if (tab === 'ai' && !histAILoaded) loadAIReview(false);
+}
+
+// ── All days ──
+async function loadHistory(append) {
+  if (histBusy) return;
+  histBusy = true;
+  const page = append ? histPage + 1 : 1;
+  try {
+    const d = await apiFetch(`/admin/daily/history?page=${page}`);
+    const rows = d.rows || [];
+    histRows = append ? histRows.concat(rows) : rows;
+    histPage = page;
+    histHasMore = !!d.hasMore;
+    rows.forEach(r => { if (r.setKey) histSetNames.set(r.setKey, r.setName || r.setKey); });
+    fillHistorySetFilter();
+    renderHistoryList();
+  } catch (e) {
+    if (!append) histLoaded = false;
+    showToast('Failed to load daily history: ' + e.message, 'error');
+  } finally {
+    histBusy = false;
+  }
+}
+
+function fillHistorySetFilter() {
+  const sel = document.getElementById('hist-set-filter');
+  const current = sel.value;
+  const entries = [...histSetNames.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  sel.replaceChildren();
+  const all = document.createElement('option');
+  all.value = '';
+  all.textContent = 'All sets';
+  sel.appendChild(all);
+  for (const [key, name] of entries) {
+    const o = document.createElement('option');
+    o.value = key;
+    o.textContent = name;
+    sel.appendChild(o);
+  }
+  sel.value = histSetNames.has(current) ? current : '';
+}
+
+function renderHistoryList() {
+  const filter = document.getElementById('hist-set-filter').value;
+  const rows = filter ? histRows.filter(r => r.setKey === filter) : histRows;
+  const tbody = document.getElementById('hist-tbody');
+  if (rows.length === 0) {
+    const msg = filter && histHasMore
+      ? 'No loaded days for this set. Load more to search older days.'
+      : 'No daily history yet.';
+    tbody.innerHTML = `<tr><td colspan="10" class="empty-state">${escHtml(msg)}</td></tr>`;
+  } else {
+    tbody.innerHTML = rows.map(r => `
+      <tr class="hist-row" tabindex="0" data-date="${escHtml(r.date)}">
+        <td style="color:var(--text-900);font-weight:500">${escHtml(r.date)}</td>
+        <td class="hist-num">${Number(r.number)}</td>
+        <td>${escHtml(r.setName)}</td>
+        <td>${histSourceBadge(r.source)}</td>
+        <td class="hist-num">${Number(r.finished)} / ${Number(r.started)}</td>
+        <td class="hist-num">${Number(r.wins)}</td>
+        <td class="hist-num">${fmtPct(r.winPct)}</td>
+        <td class="hist-num">${fmtDec(r.avgScore)}</td>
+        <td class="hist-num">${Number(r.aiCalls)}</td>
+        <td class="hist-num">${fmtUsd(r.estUsd)}</td>
+      </tr>`).join('');
+  }
+  document.getElementById('hist-more').hidden = !histHasMore;
+}
+
+document.getElementById('hist-tbody').addEventListener('click', e => {
+  const tr = e.target.closest('tr.hist-row');
+  if (tr) openHistoryDay(tr.dataset.date);
+});
+document.getElementById('hist-tbody').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const tr = e.target.closest('tr.hist-row');
+  if (tr) { e.preventDefault(); openHistoryDay(tr.dataset.date); }
+});
+
+// ── Day detail ──
+async function openHistoryDay(date) {
+  if (!date) return;
+  const token = ++histDayToken;
+  histOpenDate = date;
+  ['days', 'sets', 'ai'].forEach(k => { document.getElementById('hist-pane-' + k).hidden = true; });
+  const pane = document.getElementById('hist-pane-day');
+  pane.hidden = false;
+  pane.innerHTML = '<div class="empty-state">Loading…</div>';
+  try {
+    const d = await apiFetch(`/admin/daily/history/${encodeURIComponent(date)}`);
+    if (token !== histDayToken) return;
+    renderHistoryDay(d);
+  } catch (e) {
+    if (token !== histDayToken) return;
+    pane.innerHTML = `<div class="hist-detail-head"><button class="btn btn-ghost" id="hist-back">Back</button></div>
+      <div class="empty-state">Failed to load day.</div>`;
+    document.getElementById('hist-back').addEventListener('click', () => showHistoryTab(histTab));
+    showToast('Failed to load day: ' + e.message, 'error');
+  }
+}
+
+function renderHistoryDay(d) {
+  const pane = document.getElementById('hist-pane-day');
+  const board = (d.board || []).map(c => {
+    const hid = c.id === d.hiddenId;
+    const title = escHtml(c.name) + (hid ? ' (hidden)' : '');
+    const pic = dailyImgOk(c.image)
+      ? `<img class="${hid ? 'daily-hidden' : ''}" src="${escHtml(c.image)}" alt="${escHtml(c.name)}" title="${title}" loading="lazy">`
+      : `<div class="daily-ph ${hid ? 'daily-hidden' : ''}" title="${title}"></div>`;
+    return `<div class="char-thumb">${pic}<div class="char-thumb__name">${escHtml(c.name)}${hid ? ' ★' : ''}</div></div>`;
+  }).join('');
+
+  const dist = d.distribution || {};
+  const keys = ['1', '2', '3', '4', '5', '6', 'X'];
+  const maxN = Math.max(1, ...keys.map(k => Number(dist[k]) || 0));
+  const distHtml = keys.map(k => {
+    const n = Number(dist[k]) || 0;
+    const w = Math.round(n * 100 / maxN);
+    return `<div class="hist-dist__row">
+      <span class="hist-dist__label">${escHtml(k)}</span>
+      <div class="hist-dist__track"><div class="hist-dist__bar ${k === 'X' ? 'hist-dist__bar--x' : ''}" style="width:${w}%"></div></div>
+      <span class="hist-dist__n">${n}</span>
+    </div>`;
+  }).join('');
+
+  const wrong = d.topWrongGuess
+    ? `<strong style="color:var(--text-900)">${escHtml(d.topWrongGuess.name)}</strong> &times;${Number(d.topWrongGuess.count)}`
+    : '<span style="color:var(--text-400)">None</span>';
+
+  const questions = d.questions || [];
+  const qRows = questions.length === 0
+    ? '<tr><td colspan="4" class="empty-state">No questions asked.</td></tr>'
+    : questions.map((q, i) => `
+      <tr>
+        <td class="hist-q">${escHtml(q.question)}</td>
+        <td>${verdictChip(q.verdict)}</td>
+        <td class="hist-num">${Number(q.asked)}</td>
+        <td><input type="checkbox" class="hist-flag" data-idx="${i}" aria-label="Mark answer wrong"
+          ${q.flagged ? 'checked' : ''} ${q.verdict === 'invalid' ? 'disabled title="Invalid answers can\'t be flagged"' : ''}></td>
+      </tr>`).join('');
+
+  const attempts = d.attempts || [];
+  const aRows = attempts.length === 0
+    ? '<tr><td colspan="6" class="empty-state">No attempts.</td></tr>'
+    : attempts.map((a, i) => {
+      const statusCls = a.status === 'won' ? 'active' : a.status === 'lost' ? 'reports' : 'waiting';
+      const seq = (a.questions || []).map(q => `
+        <li>${verdictChip(q.verdict)}<span class="hist-q">${escHtml(q.question)}</span>${q.counted ? '' : '<span class="hist-seq__uncounted">(not counted)</span>'}</li>`).join('');
+      return `
+      <tr class="hist-row hist-attempt" tabindex="0" data-idx="${i}" aria-expanded="false">
+        <td style="color:var(--text-900);font-weight:500">${escHtml(a.userLabel)} ${a.guest ? '<span class="badge badge--guest">Guest</span>' : ''}</td>
+        <td><span class="badge badge--${statusCls}">${escHtml(String(a.status || '').replace('_', ' '))}</span></td>
+        <td class="hist-num">${a.score == null ? '—' : Number(a.score)}</td>
+        <td class="hist-num">${fmtDur(a.durationSec)}</td>
+        <td>${a.guessName ? escHtml(a.guessName) : '—'}</td>
+        <td class="hist-num">${(a.questions || []).length} q</td>
+      </tr>
+      <tr class="hist-attempt-detail" data-detail="${i}" hidden>
+        <td colspan="6">${seq ? `<ol class="hist-seq">${seq}</ol>` : '<span style="color:var(--text-400)">No questions.</span>'}</td>
+      </tr>`;
+    }).join('');
+  const total = Number(d.totalAttempts) || 0;
+  const showing = total > attempts.length
+    ? `<div class="page-info" style="margin-bottom:var(--s2)">Showing ${attempts.length} of ${total}</div>` : '';
+
+  pane.innerHTML = `
+    <div class="hist-detail-head">
+      <button class="btn btn-ghost" id="hist-back">Back</button>
+      <div>
+        <div class="hist-detail-title">${escHtml(d.date)} · #${Number(d.number)}</div>
+        <div class="hist-detail-meta">${escHtml(d.setName)} · ${escHtml(d.source)}</div>
+      </div>
+    </div>
+    <div class="stats-grid hist-tiles">
+      ${histTile('Started', String(Number(d.started)))}
+      ${histTile('Finished', String(Number(d.finished)))}
+      ${histTile('Win %', fmtPct(d.winPct))}
+      ${histTile('Avg score', fmtDec(d.avgScore))}
+      ${histTile('Avg questions', fmtDec(d.avgQuestions))}
+      ${histTile('Median time', fmtDur(d.medianSec))}
+      ${histTile('Guests / Signed-in', `${Number(d.guests)} / ${Number(d.signedIn)}`)}
+      ${histTile('AI calls', String(Number(d.aiCalls)))}
+      ${histTile('Cost', fmtUsd(d.estUsd))}
+    </div>
+    <div class="page-info" style="margin-top:var(--s2)">Tokens: ${Number(d.inputTokens)} in / ${Number(d.outputTokens)} out</div>
+    <div class="hist-sub">Board</div>
+    <div class="hist-board">${board || '<span style="color:var(--text-400)">No board.</span>'}</div>
+    <div class="hist-sub">Distribution</div>
+    <div class="hist-dist">${distHtml}</div>
+    <div class="hist-sub">Top wrong guess</div>
+    <div>${wrong}</div>
+    <div class="hist-sub">Questions</div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Question</th><th>Answer</th><th>Asked</th><th>Wrong?</th></tr></thead>
+        <tbody id="hist-q-tbody">${qRows}</tbody>
+      </table>
+    </div>
+    <div class="hist-sub">Attempts</div>
+    ${showing}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Player</th><th>Status</th><th>Score</th><th>Time</th><th>Guess</th><th>Asked</th></tr></thead>
+        <tbody id="hist-a-tbody">${aRows}</tbody>
+      </table>
+    </div>`;
+
+  document.getElementById('hist-back').addEventListener('click', () => showHistoryTab(histTab));
+  document.getElementById('hist-q-tbody').addEventListener('change', e => {
+    const cb = e.target.closest('input.hist-flag');
+    if (cb) toggleFlag(d.date, questions[Number(cb.dataset.idx)], cb);
+  });
+  const aBody = document.getElementById('hist-a-tbody');
+  const toggleAttempt = tr => {
+    const det = aBody.querySelector(`tr[data-detail="${Number(tr.dataset.idx)}"]`);
+    if (!det) return;
+    det.hidden = !det.hidden;
+    tr.setAttribute('aria-expanded', String(!det.hidden));
+  };
+  aBody.addEventListener('click', e => {
+    const tr = e.target.closest('tr.hist-attempt');
+    if (tr) toggleAttempt(tr);
+  });
+  aBody.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const tr = e.target.closest('tr.hist-attempt');
+    if (tr) { e.preventDefault(); toggleAttempt(tr); }
+  });
+}
+
+async function toggleFlag(date, q, cb) {
+  if (!q) return;
+  const want = cb.checked;
+  cb.disabled = true;
+  try {
+    await apiFetch(`/admin/daily/history/${encodeURIComponent(date)}/flags`, {
+      method: want ? 'POST' : 'DELETE',
+      body: JSON.stringify({ question: q.question }),
+    });
+    q.flagged = want;
+    histAILoaded = false; // AI review totals and list are now stale
+    showToast(want ? 'Marked answer wrong' : 'Unmarked answer', 'success');
+  } catch (e) {
+    cb.checked = !want;
+    showToast('Flag failed: ' + e.message, 'error');
+  } finally {
+    cb.disabled = q.verdict === 'invalid';
+  }
+}
+
+// ── By set ──
+async function loadHistorySets() {
+  const tbody = document.getElementById('hist-sets-tbody');
+  try {
+    const d = await apiFetch('/admin/daily/history/sets');
+    const sets = (d.sets || []).slice().sort((a, b) => (Number(b.timesUsed) || 0) - (Number(a.timesUsed) || 0));
+    histSetsLoaded = true;
+    if (sets.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="7" class="empty-state">No sets used yet.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = sets.map(s => `
+      <tr class="hist-row" tabindex="0" data-key="${escHtml(s.setKey)}" data-name="${escHtml(s.setName)}">
+        <td style="color:var(--text-900);font-weight:500">${escHtml(s.setName)}</td>
+        <td class="hist-num">${Number(s.timesUsed)}</td>
+        <td>${escHtml(s.lastUsed || '—')}</td>
+        <td class="hist-num">${Number(s.finished)}</td>
+        <td class="hist-num">${fmtPct(s.winPct)}</td>
+        <td class="hist-num">${fmtDec(s.avgScore)}</td>
+        <td class="hist-num">${fmtPct(s.unclearPct)}</td>
+      </tr>`).join('');
+  } catch (e) {
+    showToast('Failed to load set stats: ' + e.message, 'error');
+  }
+}
+
+function filterHistoryBySet(key, name) {
+  if (key) histSetNames.set(key, name || key);
+  fillHistorySetFilter();
+  document.getElementById('hist-set-filter').value = key || '';
+  showHistoryTab('days');
+  renderHistoryList();
+}
+
+document.getElementById('hist-sets-tbody').addEventListener('click', e => {
+  const tr = e.target.closest('tr.hist-row');
+  if (tr) filterHistoryBySet(tr.dataset.key, tr.dataset.name);
+});
+document.getElementById('hist-sets-tbody').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const tr = e.target.closest('tr.hist-row');
+  if (tr) { e.preventDefault(); filterHistoryBySet(tr.dataset.key, tr.dataset.name); }
+});
+
+// ── AI review ──
+async function loadAIReview(append) {
+  if (histAIBusy) return;
+  histAIBusy = true;
+  const page = append ? histAIPage + 1 : 1;
+  try {
+    const d = await apiFetch(`/admin/daily/history/ai?page=${page}`);
+    const t = d.totals || {};
+    document.getElementById('hist-ai-totals').innerHTML =
+      histTile('Answers', String(Number(t.answers) || 0)) +
+      histTile('Flagged', String(Number(t.flagged) || 0)) +
+      histTile('Accuracy', fmtPct((Number(t.accuracy) || 0) * 100)) +
+      histTile("Can't-tell %", fmtPct(t.unclearPct)) +
+      histTile('Invalid %', fmtPct(t.invalidPct));
+    const rows = d.flagged || [];
+    histAIFlagged = append ? histAIFlagged.concat(rows) : rows;
+    histAIPage = page;
+    histAILoaded = true;
+    renderAIReview(!!d.hasMore);
+  } catch (e) {
+    showToast('Failed to load AI review: ' + e.message, 'error');
+  } finally {
+    histAIBusy = false;
+  }
+}
+
+function renderAIReview(hasMore) {
+  const tbody = document.getElementById('hist-ai-tbody');
+  if (histAIFlagged.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5" class="empty-state">No flagged answers.</td></tr>';
+  } else {
+    tbody.innerHTML = histAIFlagged.map(f => `
+      <tr class="hist-row" tabindex="0" data-date="${escHtml(f.date)}">
+        <td>${dailyImgOk(f.hiddenImage)
+          ? `<img class="hist-flag-img" src="${escHtml(f.hiddenImage)}" alt="${escHtml(f.hiddenName)}" title="${escHtml(f.hiddenName)}" loading="lazy">`
+          : `<div class="hist-flag-img" title="${escHtml(f.hiddenName)}"></div>`}</td>
+        <td class="hist-q">${escHtml(f.question)}</td>
+        <td>${verdictChip(f.verdict)}</td>
+        <td>${escHtml(f.date)} · #${Number(f.number)}</td>
+        <td>${fmtDateTime(f.flaggedAt)}</td>
+      </tr>`).join('');
+  }
+  document.getElementById('hist-ai-more').hidden = !hasMore;
+}
+
+document.getElementById('hist-ai-tbody').addEventListener('click', e => {
+  const tr = e.target.closest('tr.hist-row');
+  if (tr) openHistoryDay(tr.dataset.date);
+});
+document.getElementById('hist-ai-tbody').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const tr = e.target.closest('tr.hist-row');
+  if (tr) { e.preventDefault(); openHistoryDay(tr.dataset.date); }
 });
 
 // ─── Init ─────────────────────────────────────────────────────────────────────
