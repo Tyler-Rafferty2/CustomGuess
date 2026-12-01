@@ -1296,7 +1296,13 @@ function extractSetId(input) {
   return all ? all[all.length - 1] : null;
 }
 
-function dailyImgOk(u) { return /^(https?:\/\/|\/(?!\/))/i.test(u || ''); }
+function dailyImgOk(u) {
+  const s = String(u || '');
+  // Browsers drop tab/newline and treat "\" like "/", so reject any control/whitespace chars outright.
+  const clean = s.replace(/[\u0000- \u007f]/g, '');
+  if (clean !== s) return false;
+  return /^(https?:\/\/|\/(?![\/\\]))/i.test(s);
+}
 
 function dailyStrip(p) {
   return `<div class="daily-strip">` + p.board.map(c => {

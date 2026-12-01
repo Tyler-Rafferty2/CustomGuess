@@ -545,7 +545,7 @@ func (s *DailyHistoryService) Sets() ([]SetStatsRow, error) {
 			SELECT puzzle_id,
 			       COUNT(*) FILTER (WHERE status IN (?, ?)) AS finished,
 			       COUNT(*) FILTER (WHERE status = ?) AS wins,
-			       COALESCE(SUM(score) FILTER (WHERE status = ?), 0) AS score_sum,
+			       CAST(COALESCE(SUM(score) FILTER (WHERE status = ?), 0) AS bigint) AS score_sum,
 			       COUNT(score) FILTER (WHERE status = ?) AS score_n
 			FROM daily_attempts
 			WHERE puzzle_id IN (SELECT id FROM p)

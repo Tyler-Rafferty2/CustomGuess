@@ -690,6 +690,9 @@ func historyPage(r *http.Request) int {
 	if err != nil || page < 1 {
 		return 1
 	}
+	if page > 1_000_000 {
+		return 1_000_000
+	}
 	return page
 }
 
