@@ -14,11 +14,11 @@ export default function DailyPageStyles() {
         .daily {
           flex: 1; width: 100%; box-sizing: border-box;
           max-width: 1280px; margin: 0 auto;
-          padding: 0 8px calc(var(--daily-dock-h, 0px) + 24px);
+          padding: 8px 8px calc(var(--daily-dock-h, 0px) + 24px);
           font-family: 'DM Sans', sans-serif; color: var(--text-900);
         }
         @media (min-width: 768px) { .daily { padding-left: 24px; padding-right: 24px; } }
-        @media (min-width: 1024px) { .daily { padding: 0 24px 64px; } }
+        @media (min-width: 1024px) { .daily { padding: 8px 24px 64px; } }
 
         /* Kept compact: every pixel here comes out of the board's fit height. */
         .daily__header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 12px; flex-wrap: wrap; }
