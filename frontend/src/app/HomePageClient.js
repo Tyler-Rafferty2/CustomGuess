@@ -4,7 +4,6 @@ import Link from "next/link";
 
 import Navbar from "../components/navbar";
 import Footer from "../components/footer";
-import FeaturePoll from "../components/FeaturePoll";
 import DailyCard from "../components/DailyCard";
 import { useContext, useState } from "react";
 import { UserContext } from "@/context/UserContext";
@@ -370,8 +369,6 @@ export default function HomePageClient({ popularSets = [], faq = [] }) {
             <div style={{ height: 1, background: T.border }} />
 
           </div>
-
-          <FeaturePoll />
 
         </div>
       </main>
