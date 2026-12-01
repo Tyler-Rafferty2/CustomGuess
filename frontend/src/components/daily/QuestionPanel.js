@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const MAX_QUESTION = 120;
 
@@ -13,6 +13,12 @@ const CHIP = {
 /**
  * Question input, question history with verdict chips, and the entry point
  * to guess mode. The board-side confirm controls live in GuessBar.
+ *
+ * Below 1024px the input row is a dock pinned to the bottom of the viewport
+ * (above the mobile tab bar) with the latest answer and a Guess button, so a
+ * player can flip faces and ask without scrolling. The dock publishes its
+ * height as --daily-dock-h so the page can pad its bottom to match. The dock
+ * hides in guess mode (GuessBar takes that spot) and once finished.
  *
  * onAsk(question) must resolve to true on success (the input is cleared) or
  * false on error (the input keeps its text; the parent shows `error`).
@@ -32,6 +38,7 @@ export default function QuestionPanel({
   onSeeResults,
 }) {
   const [text, setText] = useState("");
+  const dockRef = useRef(null);
   const outOfQuestions = used >= max;
   const askDisabled = asking || outOfQuestions || finished;
   const canSubmit = !askDisabled && text.trim().length > 0;
@@ -42,6 +49,30 @@ export default function QuestionPanel({
     const ok = await onAsk(text.trim());
     if (ok) setText("");
   };
+
+  // Publish the pinned dock's height (0 when it isn't pinned or is hidden).
+  useEffect(() => {
+    const el = dockRef.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const update = () => {
+      const pinned = getComputedStyle(el).position === "fixed";
+      root.style.setProperty("--daily-dock-h", `${pinned ? el.offsetHeight : 0}px`);
+    };
+    update();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+    ro?.observe(el);
+    window.addEventListener("resize", update);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", update);
+      root.style.removeProperty("--daily-dock-h");
+    };
+  }, []);
+
+  const dockHidden = finished || guessMode;
+  const last = questions.length > 0 ? questions[questions.length - 1] : null;
+  const lastChip = last ? CHIP[last.verdict] || CHIP.unclear : null;
 
   // Counted questions are numbered 1..max; free (invalid) ones get a dash.
   const numbers = [];
@@ -63,7 +94,39 @@ export default function QuestionPanel({
           font-family: 'Fraunces', serif; font-size: 20px; font-weight: 700;
           line-height: 1.2; letter-spacing: -0.02em; color: var(--text-900); margin: 0;
         }
+        .dq__title--narrow { display: none; }
         .dq__form { display: flex; flex-direction: column; gap: 8px; }
+        .dq__meta-row { margin-top: -8px; }
+        .dq__last, .dq__dock-guess { display: none; }
+
+        /* Pinned dock below the desktop breakpoint. */
+        @media (max-width: 1023px) {
+          .dq__title--wide { display: none; }
+          .dq__title--narrow { display: inline; }
+          .dq__meta-row { margin-top: 0; }
+          .dq__count { display: none; }
+          .dq__dock {
+            position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+            padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
+            background: var(--surface-0); border-top: 1px solid var(--border);
+          }
+          .dq__dock--hidden { display: none; }
+          /* Keep the dock short: no gap for the (usually empty) alert region. */
+          .dq__dock .dq__form { gap: 0; }
+          .dq__dock .dq__error, .dq__dock .dq__notice { margin-top: 4px; }
+          .dq__dock-inner { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; }
+          .dq__last { display: flex; align-items: center; gap: 8px; min-width: 0; }
+          .dq__last-q {
+            flex: 1; min-width: 0; font-family: 'DM Sans', sans-serif; font-size: 12px; font-weight: 500; line-height: 1.5;
+            color: var(--text-600); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+          }
+          .dq__dock-guess { display: inline-flex; padding: 0 12px; }
+          .dq__dock .daily-btn--primary { padding: 0 16px; }
+        }
+        /* Clear the fixed bottom tab bar (navbar.js, shown at <=768px). */
+        @media (max-width: 768px) {
+          .dq__dock { bottom: calc(56px + env(safe-area-inset-bottom)); padding-bottom: 8px; }
+        }
         .dq__row { display: flex; gap: 8px; }
         .dq__input {
           flex: 1; min-width: 0; height: 44px; padding: 0 12px;
@@ -113,37 +176,56 @@ export default function QuestionPanel({
         .dq__guess-copy--forced { color: var(--accent-dim); }
       `}</style>
 
-      <h2 id="dq-title" className="dq__title">Ask a question</h2>
+      <h2 id="dq-title" className="dq__title">
+        <span className="dq__title--wide">Ask a question</span>
+        <span className="dq__title--narrow">Your questions</span>
+      </h2>
 
-      <form className="dq__form" onSubmit={submit}>
-        <div className="dq__row">
-          <input
-            className="dq__input"
-            type="text"
-            value={text}
-            onChange={(e) => setText(e.target.value.slice(0, MAX_QUESTION))}
-            maxLength={MAX_QUESTION}
-            placeholder={outOfQuestions || finished ? "No questions left" : "Are they wearing glasses?"}
-            aria-label="Your yes/no question"
-            aria-describedby="dq-note"
-            disabled={outOfQuestions || finished}
-            readOnly={asking}
-            autoComplete="off"
-            enterKeyHint="send"
-          />
-          <button type="submit" className="daily-btn daily-btn--primary" disabled={!canSubmit} aria-busy={asking || undefined} aria-label={asking ? "Asking" : undefined}>
-            {asking ? <span className="daily-spinner" aria-hidden="true" /> : "Ask"}
-          </button>
+      <div ref={dockRef} className={`dq__dock${dockHidden ? " dq__dock--hidden" : ""}`}>
+        <div className="dq__dock-inner">
+          {last && (
+            <p className="dq__last" aria-hidden="true">
+              <span className="dq__last-q">{last.question}</span>
+              <span className={`dq__chip dq__chip--${lastChip.mod}`}>{lastChip.label}</span>
+            </p>
+          )}
+          <form className="dq__form" onSubmit={submit}>
+            <div className="dq__row">
+              <input
+                className="dq__input"
+                type="text"
+                value={text}
+                onChange={(e) => setText(e.target.value.slice(0, MAX_QUESTION))}
+                maxLength={MAX_QUESTION}
+                placeholder={outOfQuestions || finished ? "No questions left" : "Are they wearing glasses?"}
+                aria-label="Your yes/no question"
+                aria-describedby="dq-note"
+                disabled={outOfQuestions || finished}
+                readOnly={asking}
+                autoComplete="off"
+                enterKeyHint="send"
+              />
+              <button type="submit" className="daily-btn daily-btn--primary" disabled={!canSubmit} aria-busy={asking || undefined} aria-label={asking ? "Asking" : undefined}>
+                {asking ? <span className="daily-spinner" aria-hidden="true" /> : "Ask"}
+              </button>
+              {!finished && !guessMode && (
+                <button type="button" className="daily-btn daily-btn--secondary dq__dock-guess" onClick={onEnterGuess}>
+                  Guess
+                </button>
+              )}
+            </div>
+            <div role="alert">
+              {error && <p className="dq__error">{error}</p>}
+            </div>
+            {notice && !error && <p className="dq__notice" role="status">{notice}</p>}
+          </form>
         </div>
-        <div className="dq__meta-row">
-          <p id="dq-note" className="dq__meta">Answers are generated by AI from the character&apos;s picture.</p>
-          {!finished && !outOfQuestions && <span className="dq__meta" aria-hidden="true">{text.length}/{MAX_QUESTION}</span>}
-        </div>
-        <div role="alert">
-          {error && <p className="dq__error">{error}</p>}
-        </div>
-        {notice && !error && <p className="dq__notice" role="status">{notice}</p>}
-      </form>
+      </div>
+
+      <div className="dq__meta-row">
+        <p id="dq-note" className="dq__meta">Answers are generated by AI from the character&apos;s picture.</p>
+        {!finished && !outOfQuestions && <span className="dq__meta dq__count" aria-hidden="true">{text.length}/{MAX_QUESTION}</span>}
+      </div>
 
       <div aria-live="polite">
         {questions.length === 0 ? (

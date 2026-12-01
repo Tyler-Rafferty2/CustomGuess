@@ -2,6 +2,7 @@
 import { useRef } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { imgUrl } from "@/lib/imgUrl";
+import { useFaceZoom } from "./FaceZoom";
 
 /* Motion tokens — designSchema v3.0 §7 */
 const DUR_SCENE = 0.6;
@@ -38,7 +39,7 @@ function Face({ character, decorative }) {
   );
 }
 
-function DailyCard({ character, flipped, selected, guessMode, finished, mark, reduceMotion, onActivate }) {
+function DailyCard({ character, flipped, selected, guessMode, finished, mark, reduceMotion, onActivate, zoom }) {
   let label = character.name;
   if (mark === "answer") label += ", the hidden character";
   else if (mark === "guess") label += ", your guess";
@@ -52,14 +53,21 @@ function DailyCard({ character, flipped, selected, guessMode, finished, mark, re
     guessMode && "dcard--guessing",
   ].filter(Boolean).join(" ");
 
+  // Finished cards use aria-disabled rather than `disabled` so they still get
+  // pointer events and focus, which the zoom needs.
   return (
     <li className="dboard__cell">
       <button
         type="button"
         data-card=""
         className={cls}
-        onClick={onActivate}
-        disabled={finished}
+        {...zoom.bind(character)}
+        onClick={() => {
+          // A long-press opened the zoom: don't also flip/select.
+          if (zoom.consumeClick() || finished) return;
+          onActivate();
+        }}
+        aria-disabled={finished || undefined}
         aria-label={label}
         aria-pressed={finished ? undefined : guessMode ? selected : flipped}
       >
@@ -70,8 +78,8 @@ function DailyCard({ character, flipped, selected, guessMode, finished, mark, re
           transition={reduceMotion ? { duration: 0 } : { duration: DUR_SCENE, ease: EASE_SNAP }}
         >
           <span className="dcard__face dcard__front">
-            <span className="dcard__img"><Face character={character} /></span>
-            <span className="dcard__name">{character.name}</span>
+            <span className="dcard__img"><Face character={character} decorative /></span>
+            <span className="dcard__name" aria-hidden="true">{character.name}</span>
           </span>
           <span className="dcard__face dcard__back" aria-hidden="true">
             <span className="dcard__img dcard__img--out">
@@ -80,7 +88,7 @@ function DailyCard({ character, flipped, selected, guessMode, finished, mark, re
                 <line x1="6" y1="94" x2="94" y2="6" vectorEffect="non-scaling-stroke" />
               </svg>
             </span>
-            <span className="dcard__name">{character.name}</span>
+            <span className="dcard__name" aria-hidden="true">{character.name}</span>
           </span>
         </motion.span>
         {mark && (
@@ -94,9 +102,11 @@ function DailyCard({ character, flipped, selected, guessMode, finished, mark, re
 }
 
 /**
- * Grid of today's faces. Tapping flips a face down/up; in guess mode a tap
- * selects it instead. When the puzzle is finished the hidden character is
- * marked (and always shown face up) and the cards are inert.
+ * Grid of today's 12 faces, sized to fit the viewport. Tapping flips a face
+ * down/up; in guess mode a tap selects it instead. Hover (mouse) or
+ * long-press (touch) enlarges a face — see FaceZoom. When the puzzle is
+ * finished the hidden character is marked (and always shown face up) and the
+ * cards can no longer be flipped, though they can still be zoomed.
  */
 export default function DailyBoard({
   board,
@@ -111,13 +121,14 @@ export default function DailyBoard({
 }) {
   const reduceMotion = useReducedMotion();
   const gridRef = useRef(null);
+  const zoom = useFaceZoom();
 
   // Arrow-key navigation between cards (Tab still works as usual).
   const onKeyDown = (e) => {
     const dir = ARROW_DELTA[e.key];
     const grid = gridRef.current;
     if (!dir || !grid) return;
-    const buttons = Array.from(grid.querySelectorAll("button[data-card]:not(:disabled)"));
+    const buttons = Array.from(grid.querySelectorAll("button[data-card]"));
     const i = buttons.indexOf(document.activeElement);
     if (i < 0) return;
     const cols = getComputedStyle(grid).gridTemplateColumns.split(" ").filter(Boolean).length || 1;
@@ -132,25 +143,42 @@ export default function DailyBoard({
   return (
     <>
       <style>{`
+        /* 12 faces: 3 columns on phones (4 rows), 4 columns from 640px (3 rows).
+           The grid's max-width is derived from the viewport height so all rows
+           fit on screen: --fit-h is the height left for the board once the
+           navbar, header, pinned question dock and bottom tab bar are taken
+           out. A card is ~square, so width = fit-h * cols / rows. Faces never
+           shrink below ~80px (240px grid) and cap at 240px on big screens. */
         .dboard {
-          list-style: none; margin: 0; padding: 0;
+          --fit-h: calc(100dvh - 320px - env(safe-area-inset-bottom));
+          list-style: none; margin: 0 auto; padding: 0; width: 100%;
+          max-width: max(240px, min(100%, calc(var(--fit-h) * 3 / 4)));
           display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
         }
         @media (min-width: 640px) {
-          .dboard { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+          .dboard {
+            --fit-h: calc(100dvh - 340px - env(safe-area-inset-bottom));
+            max-width: max(320px, min(100%, 996px, calc(var(--fit-h) * 4 / 3)));
+            grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px;
+          }
         }
+        /* No bottom tab bar above 768px (navbar.js). */
+        @media (min-width: 769px) { .dboard { --fit-h: calc(100dvh - 290px); } }
+        /* Desktop: question panel is a side column, no pinned dock. */
+        @media (min-width: 1024px) { .dboard { --fit-h: calc(100dvh - 250px); } }
         .dboard__cell { min-width: 0; }
 
         .dcard {
           position: relative; display: block; width: 100%;
           padding: 0; margin: 0; background: none; border: none;
           border-radius: var(--r); cursor: pointer; perspective: 800px;
-          font: inherit; color: inherit; text-align: center;
+          font: inherit; color: inherit; text-align: left;
           -webkit-tap-highlight-color: transparent;
+          -webkit-touch-callout: none; user-select: none; -webkit-user-select: none;
           transition: transform 80ms;
         }
-        .dcard:disabled { cursor: default; }
-        .dcard:active:not(:disabled) { transform: scale(0.98); }
+        .dcard[aria-disabled="true"] { cursor: default; }
+        .dcard:active:not([aria-disabled="true"]) { transform: scale(0.98); }
         .dcard:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
         .dcard__inner {
@@ -158,7 +186,7 @@ export default function DailyBoard({
           transform-style: preserve-3d; -webkit-transform-style: preserve-3d;
         }
         .dcard__face {
-          display: flex; flex-direction: column; gap: 4px; padding: 4px;
+          position: relative; display: block; overflow: hidden;
           background: var(--surface-0); border: 1px solid var(--border); border-radius: var(--r);
           backface-visibility: hidden; -webkit-backface-visibility: hidden;
           transition: border-color 150ms, background 150ms, box-shadow 150ms;
@@ -169,30 +197,46 @@ export default function DailyBoard({
           background: var(--surface-2); border-color: var(--border-strong);
         }
         @media (hover: hover) {
-          .dcard:hover:not(:disabled) .dcard__front { border-color: var(--border-strong); background: var(--surface-1); }
+          .dcard:hover:not([aria-disabled="true"]) .dcard__front { border-color: var(--border-strong); }
         }
 
         .dcard__img {
           position: relative; display: block; width: 100%; aspect-ratio: 1 / 1;
-          border-radius: var(--r); overflow: hidden; background: var(--surface-1);
+          overflow: hidden; background: var(--surface-1);
         }
-        .dcard__img img { width: 100%; height: 100%; object-fit: cover; display: block; user-select: none; }
+        .dcard__img img {
+          width: 100%; height: 100%; object-fit: cover; display: block;
+          user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+        }
+        .dcard__back .dcard__img { background: var(--surface-2); }
         .dcard__img--out img { filter: grayscale(1); opacity: 0.35; }
         .dcard__initials {
           width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+          padding-bottom: 20px; box-sizing: border-box;
           font-family: 'Fraunces', serif; font-weight: 700; font-size: 20px; color: var(--text-600);
         }
         .dcard__img--out .dcard__initials { opacity: 0.35; }
         .dcard__strike { position: absolute; inset: 0; width: 100%; height: 100%; }
         .dcard__strike line { stroke: var(--state-out); stroke-width: 2px; }
 
+        /* Name overlaid on the bottom of the picture: a near-opaque surface
+           band so text-900 stays well above 4.5:1 over any photo. */
         .dcard__name {
-          display: block; padding: 0 2px 2px;
-          font-family: 'Fraunces', serif; font-weight: 700; font-size: 12px; line-height: 1.3;
+          position: absolute; left: 0; right: 0; bottom: 0; z-index: 1;
+          display: block; padding: 2px 6px;
+          background: color-mix(in srgb, var(--surface-0) 88%, transparent);
+          border-top: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+          font-family: 'Fraunces', serif; font-weight: 700; font-size: 12px; line-height: 1.4;
           color: var(--text-900); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
         }
-        @media (min-width: 640px) { .dcard__name { font-size: 13px; } }
-        .dcard__back .dcard__name { color: var(--text-400); text-decoration: line-through; }
+        @media (min-width: 640px) { .dcard__name { font-size: 13px; padding: 4px 8px; } }
+        @media (min-width: 1024px) { .dcard__name { font-size: 14px; } }
+        /* Eliminated: muted band, struck-through name (text-600 keeps it readable). */
+        .dcard__back .dcard__name {
+          background: color-mix(in srgb, var(--surface-2) 92%, transparent);
+          border-top-color: var(--border-strong);
+          color: var(--text-600); text-decoration: line-through; text-decoration-color: var(--state-out);
+        }
 
         /* Guess mode: selection is an accent border + ring (designSchema: selected state) */
         .dcard--selected .dcard__face,
@@ -203,7 +247,7 @@ export default function DailyBoard({
         .dcard--guess .dcard__face { border-color: var(--state-out); box-shadow: 0 0 0 1px var(--state-out); }
 
         .dcard__badge {
-          position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 2;
+          position: absolute; top: 6px; left: 50%; transform: translateX(-50%); z-index: 2;
           padding: 2px 6px; border-radius: var(--r); white-space: nowrap;
           font-family: 'DM Sans', sans-serif; font-size: 11px; font-weight: 600;
           letter-spacing: 0.08em; text-transform: uppercase; line-height: 1.4;
@@ -216,7 +260,7 @@ export default function DailyBoard({
       <ol
         ref={gridRef}
         className="dboard"
-        aria-label={guessMode ? "Board — choose your guess" : "Board — tap a face to flip it down"}
+        aria-label={guessMode ? "Board — choose your guess" : "Board — tap a face to flip it down, press Z to enlarge"}
         onKeyDown={onKeyDown}
       >
         {board.map((c) => {
@@ -236,10 +280,12 @@ export default function DailyBoard({
               mark={mark}
               reduceMotion={reduceMotion}
               onActivate={() => (guessMode ? onSelect(c.id) : onToggleFlip(c.id))}
+              zoom={zoom}
             />
           );
         })}
       </ol>
+      {zoom.layer}
     </>
   );
 }

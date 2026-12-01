@@ -7,16 +7,23 @@ export default function DailyPageStyles() {
   return (
     <style>{`
         /* Page shell: site Navbar + content. The mobile tab bar's space is
-           reserved by the global body padding-bottom (globals.css). */
+           reserved by the global body padding-bottom (globals.css); below
+           1024px the pinned question dock's height comes from
+           --daily-dock-h (QuestionPanel). */
         .daily-page { min-height: 100vh; background: var(--bg); display: flex; flex-direction: column; }
         .daily {
           flex: 1; width: 100%; box-sizing: border-box;
-          max-width: 1280px; margin: 0 auto; padding: 24px 16px 48px;
+          max-width: 1280px; margin: 0 auto;
+          padding: 16px 16px calc(var(--daily-dock-h, 0px) + 24px);
           font-family: 'DM Sans', sans-serif; color: var(--text-900);
         }
-        @media (min-width: 768px) { .daily { padding: 32px 24px 64px; } }
+        @media (min-width: 640px) { .daily { padding-top: 24px; } }
+        @media (min-width: 768px) { .daily { padding-left: 24px; padding-right: 24px; } }
+        @media (min-width: 1024px) { .daily { padding: 32px 24px 64px; } }
 
-        .daily__header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 24px; flex-wrap: wrap; }
+        /* Kept compact: every pixel here comes out of the board's fit height. */
+        .daily__header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 12px; flex-wrap: wrap; }
+        @media (min-width: 640px) { .daily__header { margin-bottom: 16px; } }
         .daily__eyebrow {
           font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
           color: var(--accent); margin: 0 0 4px;
@@ -44,6 +51,9 @@ export default function DailyPageStyles() {
         }
 
         .daily__layout { display: flex; flex-direction: column; gap: 24px; }
+        /* Below desktop the board comes first; the input is pinned in the dock
+           and the question log follows the board. */
+        @media (max-width: 1023px) { .daily__panel { order: 1; } }
         @media (min-width: 1024px) {
           .daily__layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; grid-template-areas: "board panel"; align-items: start; }
           /* Sticky so the input stays in reach while flipping; scrolls itself if the log gets long. */
@@ -51,9 +61,10 @@ export default function DailyPageStyles() {
           .daily__board { grid-area: board; }
         }
         .daily__board {
-          padding: 12px; border: 2px solid transparent; border-radius: var(--r);
+          padding: 8px; border: 2px solid transparent; border-radius: var(--r);
           transition: background 250ms, border-color 250ms;
         }
+        @media (min-width: 640px) { .daily__board { padding: 12px; } }
         .daily__board--guess { background: var(--surface-1); border-color: var(--accent-light); }
 
         .daily__state {
