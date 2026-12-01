@@ -187,17 +187,20 @@ export default function DailyBoard({
         }
         .dcard__face {
           position: relative; display: block; overflow: hidden;
-          background: var(--surface-0); border: 1px solid var(--border); border-radius: var(--r);
+          background: var(--surface-0); border: none; border-radius: var(--r);
           backface-visibility: hidden; -webkit-backface-visibility: hidden;
-          transition: border-color 150ms, background 150ms, box-shadow 150ms;
+          /* No resting border: the picture runs edge to edge. States use an
+             inset outline, which draws over the image and takes no space. */
+          outline: 3px solid transparent; outline-offset: -3px;
+          transition: outline-color 150ms, background 150ms;
         }
         .dcard__back {
           position: absolute; inset: 0;
           transform: rotateY(180deg);
-          background: var(--surface-2); border-color: var(--border-strong);
+          background: var(--surface-2);
         }
         @media (hover: hover) {
-          .dcard:hover:not([aria-disabled="true"]) .dcard__front { border-color: var(--border-strong); }
+          .dcard:hover:not([aria-disabled="true"]) .dcard__front { outline-color: var(--border-strong); }
         }
 
         .dcard__img {
@@ -238,13 +241,13 @@ export default function DailyBoard({
           color: var(--text-600); text-decoration: line-through; text-decoration-color: var(--state-out);
         }
 
-        /* Guess mode: selection is an accent border + ring (designSchema: selected state) */
+        /* Guess mode: selection is an accent inset outline (designSchema: selected state) */
         .dcard--selected .dcard__face,
-        .dcard--selected:hover .dcard__face { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+        .dcard--selected:hover .dcard__face { outline-color: var(--accent); }
 
         /* Finished: the answer is marked "live", a wrong guess "out". */
-        .dcard--answer .dcard__face { border-color: var(--state-live); box-shadow: 0 0 0 1px var(--state-live); }
-        .dcard--guess .dcard__face { border-color: var(--state-out); box-shadow: 0 0 0 1px var(--state-out); }
+        .dcard--answer .dcard__face { outline-color: var(--state-live); }
+        .dcard--guess .dcard__face { outline-color: var(--state-out); }
 
         .dcard__badge {
           position: absolute; top: 6px; left: 50%; transform: translateX(-50%); z-index: 2;
