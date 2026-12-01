@@ -1,5 +1,5 @@
 "use client";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { imgUrl } from "@/lib/imgUrl";
 import { useFaceZoom } from "./FaceZoom";
@@ -122,6 +122,44 @@ export default function DailyBoard({
   const reduceMotion = useReducedMotion();
   const gridRef = useRef(null);
   const zoom = useFaceZoom();
+  const count = board?.length || 0;
+
+  // Size the board to the space actually left on screen, measured rather than
+  // guessed: from the grid's top edge to the bottom of the viewport, minus the
+  // page's bottom padding (which includes the pinned mobile dock) and the
+  // body's bottom padding (the mobile tab bar). Faces are square, so the
+  // widest grid whose rows all fit is cols*face + gaps. CSS caps still apply.
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!grid || typeof window === "undefined") return;
+    const main = grid.closest(".daily");
+    let raf = 0;
+    const fit = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const cs = getComputedStyle(grid);
+        const cols = cs.gridTemplateColumns.split(" ").filter(Boolean).length || 1;
+        const rows = Math.max(1, Math.ceil(count / cols));
+        const gap = parseFloat(cs.columnGap) || 0;
+        const top = grid.getBoundingClientRect().top + window.scrollY;
+        const padMain = main ? parseFloat(getComputedStyle(main).paddingBottom) || 0 : 0;
+        const padBody = parseFloat(getComputedStyle(document.body).paddingBottom) || 0;
+        const avail = window.innerHeight - top - padMain - padBody;
+        const face = (avail - (rows - 1) * gap) / rows;
+        const width = Math.floor(cols * face + (cols - 1) * gap);
+        grid.style.setProperty("--fit-w", `${Math.max(0, width)}px`);
+      });
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(fit) : null;
+    if (ro && main) ro.observe(main);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", fit);
+      if (ro) ro.disconnect();
+    };
+  }, [count]);
 
   // Arrow-key navigation between cards (Tab still works as usual).
   const onKeyDown = (e) => {
@@ -144,21 +182,22 @@ export default function DailyBoard({
     <>
       <style>{`
         /* 12 faces: 3 columns on phones (4 rows), 4 columns from 640px (3 rows).
-           The grid's max-width is derived from the viewport height so all rows
-           fit on screen: --fit-h is the height left for the board once the
+           The grid's max-width comes from --fit-w, measured in JS (see the
+           effect above) so all rows fit on screen. --fit-h is only a CSS
+           fallback before measurement: the height left for the board once the
            navbar, header, pinned question dock and bottom tab bar are taken
            out. A card is ~square, so width = fit-h * cols / rows. Faces never
            shrink below ~80px (240px grid) and cap at 240px on big screens. */
         .dboard {
           --fit-h: calc(100dvh - 284px - env(safe-area-inset-bottom));
           list-style: none; margin: 0 auto; padding: 0; width: 100%;
-          max-width: max(240px, min(100%, calc(var(--fit-h) * 3 / 4)));
+          max-width: max(240px, min(100%, var(--fit-w, calc(var(--fit-h) * 3 / 4))));
           display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
         }
         @media (min-width: 640px) {
           .dboard {
             --fit-h: calc(100dvh - 288px - env(safe-area-inset-bottom));
-            max-width: max(320px, min(100%, 996px, calc(var(--fit-h) * 4 / 3)));
+            max-width: max(320px, min(100%, 996px, var(--fit-w, calc(var(--fit-h) * 4 / 3))));
             grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px;
           }
         }
