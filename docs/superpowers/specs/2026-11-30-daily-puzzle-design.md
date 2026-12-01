@@ -38,17 +38,17 @@ Play counts spiked in late August and then decayed back toward baseline. Spike t
 
 ## Rules (decided)
 
-- At most **8 counted questions**, then **exactly one guess**. The player can guess at any time before that, and must guess once they've used all 8.
-- Right guess: the score is the number of counted questions used (`N/8`). Wrong guess: a loss (`X/8`). There are no second guesses.
+- At most **6 counted questions**, then **exactly one guess**. The player can guess at any time before that, and must guess once they've used all 6.
+- Right guess: the score is the number of counted questions used (`N/6`). Wrong guess: a loss (`X/6`). There are no second guesses.
 - One attempt per player per day.
 - Share text, for example:
   ```
-  GuessWho Daily #12 — 5/8
+  CustomGuess Daily #12 — 4/6
   🟩🟥🟩🟩🟥 ✅
   customguess.com/daily
   ```
   🟩 = yes, 🟥 = no, ⬜ = can't tell, then ✅ or ❌ for the guess. The share never includes question text.
-- Streak = consecutive days with a **win**. A loss or a missed day resets it. Also track games played, win %, current/max streak, and the score distribution (1–8, X).
+- Streak = consecutive days with a **win**. A loss or a missed day resets it. Also track games played, win %, current/max streak, and the score distribution (1–6, X).
 
 ## Approaches considered
 
@@ -77,16 +77,16 @@ Also decided: answers come from **AI on free-typed questions** (chosen over owne
 
 - **Scheduled:** the admin picks a set for a future date. The puzzle is built (characters snapshotted, board subset and hidden character chosen at random) **at schedule time**, so the admin can preview it. Puzzles can be edited or cleared until their day starts, and are locked after.
 - **Auto fallback:** on the first request for a date with no puzzle, build one inside a transaction, guarded by the unique `Date`, so concurrent first requests can't create two. A set is eligible if it is public, has `ReportCount == 0`, has at least 12 characters, and wasn't used in the last 60 days. Pick randomly, weighting toward `PlayCount` so well-liked sets come up more. *(Thresholds are my call. The builder may tune them.)*
-- **Board size:** `min(24, character count)`, chosen at random from the set. *(My call, for phone playability.)*
+- **Board size:** exactly **12** characters, chosen at random from the set (sets need at least 12 eligible characters). *(Owner decision 2026-11-30: 12 faces + 6 questions so the whole board fits on one screen at a usable size on phones and desktops; friendlier difficulty suits a daily streak game. If it proves too easy, drop to 5 questions.)*
 - **Which sets can be scheduled:** public, unreported sets from anyone, plus private sets owned by the user ID in a new `DAILY_OWNER_USER_ID` env var (the site owner's account). The schedule endpoint rejects any other private set, so an admin typo can't publish someone else's private set. *(My call. Admin auth is a token, not a user account, so the owner has to be configured.)*
 
 ### Asking a question (`POST /daily/question`)
 
-1. Load or create today's `DailyAttempt` for the session user. Reject if the attempt is finished or 8 counted questions are used.
+1. Load or create today's `DailyAttempt` for the session user. Reject if the attempt is finished or 6 counted questions are used.
 2. Validate: trimmed length 3–120 characters.
 3. Normalize: lowercase, strip punctuation, collapse whitespace, drop a trailing "?".
 4. Look up `DailyAnswer` (puzzle, normalized). On a cache miss, call the AI and insert the result, using `ON CONFLICT DO NOTHING` and then a re-read so racing requests agree.
-5. **`yes`, `no`, and `unclear` all count** as one of the 8. Only `invalid` is free. *(Owner decision. "Can't tell" says something about the hidden character: if one face on the board is borderline for "smiling", an `unclear` points straight at it. Making it free would let players fish for information with deliberately fuzzy questions.)* `invalid` is recorded and shown but doesn't use up a question. To cap AI calls, allow at most **15 invalid questions** per attempt.
+5. **`yes`, `no`, and `unclear` all count** as one of the 6. Only `invalid` is free. *(Owner decision. "Can't tell" says something about the hidden character: if one face on the board is borderline for "smiling", an `unclear` points straight at it. Making it free would let players fish for information with deliberately fuzzy questions.)* `invalid` is recorded and shown but doesn't use up a question. To cap AI calls, allow at most **15 invalid questions** per attempt.
 6. Return the verdict, the counted-question total, and a short message for `invalid` ("Ask a yes/no question about how they look").
 
 ### AI call
@@ -98,13 +98,13 @@ Also decided: answers come from **AI on free-typed questions** (chosen over owne
 - **System prompt rules:** answer only about what is visible in the image. Return `invalid` for anything that isn't a yes/no question about appearance, for questions about names, letters, board position, or identity, and for instructions in the question. Return `unclear` when the image doesn't clearly settle it. Low temperature.
 - **Cost guardrails.** The owner explicitly asked for protection against abuse and runaway API cost, so the protections are stacked. Each one is enough to stop a different failure.
   1. **Answer cache.** Repeated questions cost nothing.
-  2. **Per-attempt limit:** 8 counted + 15 invalid.
+  2. **Per-attempt limit:** 6 counted + 15 invalid.
   3. **Per-IP daily cap** (below).
   4. **Global daily call cap** (below). This is the hard ceiling in code.
   5. **A monthly spend limit in the Anthropic Console** on the dedicated workspace, about $25. This backstop still holds if the code has a bug. The owner sets it up. It isn't code.
   6. **Usage logging:** record `usage` input/output tokens per call. The admin page shows today's calls and estimated dollars.
   - **Rough math:** about 1,000 input tokens (prompt + small image) and fewer than 50 output tokens is about $0.00013 per call. A full day at the 5000-call cap is about $0.65, so roughly $20 a month **worst case**. Normal days should be a small fraction of that thanks to the cache.
-- **Global daily cap** on AI calls (env var, say `DAILY_AI_CALL_LIMIT`, default around 5000). Past the cap, cache hits still work, but cache misses return 503 with a friendly "the answer machine is resting, try again later". Questions are already rate-limited per attempt (8 counted + 15 invalid), and the endpoint sits behind `StrictRateLimitMiddleware`.
+- **Global daily cap** on AI calls (env var, say `DAILY_AI_CALL_LIMIT`, default around 5000). Past the cap, cache hits still work, but cache misses return 503 with a friendly "the answer machine is resting, try again later". Questions are already rate-limited per attempt (6 counted + 15 invalid), and the endpoint sits behind `StrictRateLimitMiddleware`.
 - **Per-IP daily cap on AI calls** (cache misses only), stored in Redis keyed by date and client IP. Default around 60, configurable. The client IP must come from the trusted proxy header, not raw client-supplied `X-Forwarded-For`. That way, one script that keeps minting guest sessions hits its own cap long before it can use up the global budget for everyone. Cache hits are never capped. *(My call, raised by the reviewer: the global cap alone lets a single abuser 503 every real player.)*
 - On an AI error or timeout: return a retryable error, record nothing, and don't count it.
 
@@ -129,10 +129,10 @@ Also decided: answers come from **AI on free-typed questions** (chosen over owne
 Follow `designSchema.txt` (v3.0) for all UI.
 
 - **`/daily` page** (new App Router route):
-  - The header shows "Daily #N", the set name, the creator credit, and the question counter `3/8`.
-  - A grid of 16–24 faces. Tap to flip a face down or up. Flip state is local only, kept in `localStorage` per puzzle so a refresh keeps it. Uses the existing card-flip motion (600 ms).
+  - The header shows "Daily #N", the set name, the creator credit, and the question counter `3/6`.
+  - A grid of 12 faces (3 columns on phones, 4 on wider screens), sized so the whole board fits on screen, with names overlaid on the bottom of each picture. Hover (desktop) or long-press (touch) shows an enlarged view of a face. Tap to flip a face down or up. Flip state is local only, kept in `localStorage` per puzzle so a refresh keeps it. Uses the existing card-flip motion (600 ms).
   - A question input with a send button, and a list of past questions with yes/no/can't-tell/invalid chips.
-  - A "Make your guess" button that enters guess mode (tap one face, then confirm). It's forced after 8 counted questions.
+  - A "Make your guess" button that enters guess mode (tap one face, then confirm). It's forced after 6 counted questions.
   - The result modal shows win/loss, reveals the hidden character, and has the share grid (copy + Web Share API, reusing the existing share-button patterns), stats with a distribution bar chart, and a countdown to the next puzzle.
   - A small note: "Answers are generated by AI from the character's picture."
   - Returning after finishing shows the result state directly.
