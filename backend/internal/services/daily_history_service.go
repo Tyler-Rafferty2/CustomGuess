@@ -124,25 +124,6 @@ func pct(n, d int) float64 {
 	return float64(n) / float64(d) * 100
 }
 
-// distributionBucket maps a finished attempt to its distribution key, using
-// the same bucketing as player stats (a 0-question win counts as "1").
-func distributionBucket(status string, score *int) string {
-	if status != dailyStatusWon {
-		return "X"
-	}
-	n := 1
-	if score != nil {
-		n = *score
-	}
-	if n < 1 {
-		n = 1
-	}
-	if n > DailyMaxQuestions {
-		n = DailyMaxQuestions
-	}
-	return strconv.Itoa(n)
-}
-
 // List returns one page (30 rows) of puzzles dated today or earlier, newest
 // first, with attempt and AI aggregates computed in a single SQL query.
 func (s *DailyHistoryService) List(page int) ([]HistoryRow, bool, error) {
@@ -344,6 +325,7 @@ func (s *DailyHistoryService) Day(date string) (*DayDetail, error) {
 
 	var (
 		scoreSum     int
+		scoredWins   int // wins with a non-nil score, matching SQL AVG in List
 		countedSum   int
 		durations    []int
 		wrongCounts  = map[uuid.UUID]int{}
@@ -390,6 +372,7 @@ func (s *DailyHistoryService) Day(date string) (*DayDetail, error) {
 				d.Wins++
 				if r.Score != nil {
 					scoreSum += *r.Score
+					scoredWins++
 				}
 			} else if r.GuessCharacterID != nil {
 				wrongCounts[*r.GuessCharacterID]++
@@ -441,8 +424,8 @@ func (s *DailyHistoryService) Day(date string) (*DayDetail, error) {
 
 	d.Finished = finishedRows
 	d.WinPct = pct(d.Wins, d.Finished)
-	if d.Wins > 0 {
-		d.AvgScore = float64(scoreSum) / float64(d.Wins)
+	if scoredWins > 0 {
+		d.AvgScore = float64(scoreSum) / float64(scoredWins)
 	}
 	if d.Finished > 0 {
 		d.AvgQuestions = float64(countedSum) / float64(d.Finished)

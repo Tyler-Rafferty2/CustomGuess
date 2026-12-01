@@ -512,22 +512,9 @@ func (s *DailyGameService) Stats(userID uuid.UUID) (DailyStatsView, error) {
 	for _, r := range rows {
 		date := normalizeDate(r.Date)
 		v.Played++
+		v.Distribution[distributionBucket(r.Status, r.Score)]++
 		if r.Status == dailyStatusWon {
 			v.Wins++
-			n := 1
-			if r.Score != nil {
-				n = *r.Score
-			}
-			// A zero-question win is bucketed with 1; the distribution
-			// only has keys 1..DailyMaxQuestions.
-			if n < 1 {
-				n = 1
-			}
-			if n > DailyMaxQuestions {
-				n = DailyMaxQuestions
-			}
-			v.Distribution[strconv.Itoa(n)]++
-
 			if run > 0 && prev != "" && addDays(prev, 1) == date {
 				run++
 			} else {
@@ -538,7 +525,6 @@ func (s *DailyGameService) Stats(userID uuid.UUID) (DailyStatsView, error) {
 			}
 			won[date] = true
 		} else {
-			v.Distribution["X"]++
 			run = 0
 			won[date] = false
 		}
@@ -554,6 +540,27 @@ func (s *DailyGameService) Stats(userID uuid.UUID) (DailyStatsView, error) {
 		d = addDays(d, -1)
 	}
 	return v, nil
+}
+
+// distributionBucket maps a finished attempt to its distribution key: "X"
+// for a loss, otherwise the score clamped to 1..DailyMaxQuestions (a
+// zero-question win is bucketed with 1). Shared by player stats and the
+// admin history so both bucket identically.
+func distributionBucket(status string, score *int) string {
+	if status != dailyStatusWon {
+		return "X"
+	}
+	n := 1
+	if score != nil {
+		n = *score
+	}
+	if n < 1 {
+		n = 1
+	}
+	if n > DailyMaxQuestions {
+		n = DailyMaxQuestions
+	}
+	return strconv.Itoa(n)
 }
 
 // addDays shifts a YYYY-MM-DD date by n days ("" if unparseable).
