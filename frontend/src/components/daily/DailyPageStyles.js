@@ -6,7 +6,11 @@
 export default function DailyPageStyles() {
   return (
     <style>{`
+        /* Page shell: site Navbar + content. The mobile tab bar's space is
+           reserved by the global body padding-bottom (globals.css). */
+        .daily-page { min-height: 100vh; background: var(--bg); display: flex; flex-direction: column; }
         .daily {
+          flex: 1; width: 100%; box-sizing: border-box;
           max-width: 1080px; margin: 0 auto; padding: 24px 16px 48px;
           font-family: 'DM Sans', sans-serif; color: var(--text-900);
         }
@@ -32,6 +36,12 @@ export default function DailyPageStyles() {
           font-variant-numeric: tabular-nums;
         }
         .daily__counter-label { font-size: 12px; font-weight: 500; color: var(--text-400); }
+
+        .daily__notice {
+          margin: 0 0 16px; padding: 12px 16px;
+          background: var(--surface-0); border: 1px solid var(--border); border-left: 3px solid var(--accent);
+          border-radius: var(--r); font-size: 14px; line-height: 1.6; color: var(--text-600);
+        }
 
         .daily__layout { display: flex; flex-direction: column; gap: 24px; }
         @media (min-width: 1024px) {
