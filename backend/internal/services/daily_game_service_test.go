@@ -181,7 +181,7 @@ func TestAsk_CountingRules(t *testing.T) {
 	}
 }
 
-func TestAsk_EightThenMustGuess(t *testing.T) {
+func TestAsk_MaxThenMustGuess(t *testing.T) {
 	ai := &fakeAnswerer{}
 	s, _ := newDailyGameTest(t, ai)
 	u := uuid.New()
@@ -480,7 +480,7 @@ func TestStats_Streaks(t *testing.T) {
 	seedFinished(t, s.DB, u, "2026-12-07", true, 2)
 	seedFinished(t, s.DB, u, "2026-12-08", false, 0)
 	seedFinished(t, s.DB, u, "2026-12-09", true, 2)
-	seedFinished(t, s.DB, u, "2026-12-10", true, 8) // today's puzzle (already seeded)
+	seedFinished(t, s.DB, u, "2026-12-10", true, DailyMaxQuestions) // today's puzzle (already seeded)
 
 	// Another user's attempts must not count.
 	other := uuid.New()
@@ -493,7 +493,10 @@ func TestStats_Streaks(t *testing.T) {
 	if st.Played != 5 || st.Wins != 4 || st.CurrentStreak != 2 || st.MaxStreak != 2 {
 		t.Fatalf("stats %+v", st)
 	}
-	want := map[string]int{"1": 0, "2": 2, "3": 0, "4": 1, "5": 0, "6": 0, "7": 0, "8": 1, "X": 1}
+	want := map[string]int{"1": 0, "2": 2, "3": 0, "4": 1, "5": 0, "6": 1, "X": 1}
+	if len(st.Distribution) != len(want) {
+		t.Fatalf("distribution keys %v, want 1..6 + X", st.Distribution)
+	}
 	for k, v := range want {
 		if st.Distribution[k] != v {
 			t.Fatalf("distribution[%s]=%d want %d (%v)", k, st.Distribution[k], v, st.Distribution)

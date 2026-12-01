@@ -16,8 +16,10 @@ import (
 )
 
 const (
-	dailyMaxBoard    = 24
-	dailyMinSetSize  = 12
+	// Every daily board has exactly dailyBoardSize faces, so a set needs at
+	// least that many eligible characters.
+	dailyBoardSize   = 12
+	dailyMinSetSize  = dailyBoardSize
 	dailyRecentDays  = 60
 	dailySourceAuto  = "auto"
 	dailySourceSched = "scheduled"
@@ -125,14 +127,11 @@ func (s *DailyPuzzleService) preloadChars(db *gorm.DB) *gorm.DB {
 func (s *DailyPuzzleService) buildPuzzle(tx *gorm.DB, set *models.CharacterSet, date, source string) (*models.DailyPuzzle, error) {
 	chars := dailyCharacters(set)
 	s.shuffle(len(chars), func(i, j int) { chars[i], chars[j] = chars[j], chars[i] })
-	k := len(chars)
-	if k > dailyMaxBoard {
-		k = dailyMaxBoard
-	}
-	chars = chars[:k]
-	if k == 0 {
+	if len(chars) < dailyBoardSize {
 		return nil, ErrSetTooSmall
 	}
+	k := dailyBoardSize
+	chars = chars[:k]
 
 	puzzleID := uuid.New()
 	snap := make([]models.DailyPuzzleCharacter, k)

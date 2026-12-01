@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	DailyMaxQuestions     = 8
+	DailyMaxQuestions     = 6
 	DailyMaxInvalid       = 15
 	DailyInvalidMessage   = "Ask a yes/no question about how they look."
 	dailyStatusNotStarted = "not_started"
@@ -78,7 +78,7 @@ type DailyStatsView struct {
 	Wins          int            `json:"wins"`
 	CurrentStreak int            `json:"currentStreak"`
 	MaxStreak     int            `json:"maxStreak"`
-	Distribution  map[string]int `json:"distribution"` // "1".."8", "X"
+	Distribution  map[string]int `json:"distribution"` // "1".."DailyMaxQuestions", "X"
 }
 
 func (s *DailyGameService) now() time.Time {
@@ -519,7 +519,7 @@ func (s *DailyGameService) Stats(userID uuid.UUID) (DailyStatsView, error) {
 				n = *r.Score
 			}
 			// A zero-question win is bucketed with 1; the distribution
-			// only has keys 1..8.
+			// only has keys 1..DailyMaxQuestions.
 			if n < 1 {
 				n = 1
 			}

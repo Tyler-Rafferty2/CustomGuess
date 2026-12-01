@@ -79,13 +79,13 @@ func TestBuildPuzzle_SubsetAndHidden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Characters) != 24 {
-		t.Fatalf("want 24 characters, got %d", len(got.Characters))
+	if len(got.Characters) != dailyBoardSize {
+		t.Fatalf("want %d characters, got %d", dailyBoardSize, len(got.Characters))
 	}
 	seen := map[int]bool{}
 	hiddenFound := false
 	for _, c := range got.Characters {
-		if c.Position < 0 || c.Position > 23 || seen[c.Position] {
+		if c.Position < 0 || c.Position >= dailyBoardSize || seen[c.Position] {
 			t.Fatalf("bad or duplicate position %d", c.Position)
 		}
 		seen[c.Position] = true
@@ -110,7 +110,7 @@ func TestBuildPuzzle_SubsetAndHidden(t *testing.T) {
 	}
 }
 
-func TestBuildPuzzle_SmallSetUsesAll(t *testing.T) {
+func TestBuildPuzzle_SmallSetStillTwelve(t *testing.T) {
 	s := newDailyTestService(t)
 	set := seedDailySet(t, s.DB, uuid.New(), "small", true, 0, 14)
 	err := s.DB.Transaction(func(tx *gorm.DB) error {
@@ -124,8 +124,20 @@ func TestBuildPuzzle_SmallSetUsesAll(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Characters) != 14 {
-		t.Fatalf("want 14, got %d", len(got.Characters))
+	if len(got.Characters) != dailyBoardSize {
+		t.Fatalf("want %d, got %d", dailyBoardSize, len(got.Characters))
+	}
+}
+
+func TestBuildPuzzle_BelowBoardSizeRejected(t *testing.T) {
+	s := newDailyTestService(t)
+	set := seedDailySet(t, s.DB, uuid.New(), "short", true, 0, dailyBoardSize-1)
+	err := s.DB.Transaction(func(tx *gorm.DB) error {
+		_, err := s.buildPuzzle(tx, &set, "2026-12-20", "auto")
+		return err
+	})
+	if !errors.Is(err, ErrSetTooSmall) {
+		t.Fatalf("want ErrSetTooSmall, got %v", err)
 	}
 }
 
@@ -385,7 +397,7 @@ func TestReroll_ChangesBoardKeepsSource(t *testing.T) {
 	if c := countDailyRows(t, s.DB, &models.DailyPuzzle{}, "date = ?", "2026-12-15"); c != 1 {
 		t.Fatalf("want 1 row, got %d", c)
 	}
-	if c := countDailyRows(t, s.DB, &models.DailyPuzzleCharacter{}, "1 = 1"); c != 24 {
+	if c := countDailyRows(t, s.DB, &models.DailyPuzzleCharacter{}, "1 = 1"); c != dailyBoardSize {
 		t.Fatalf("old characters not removed: %d", c)
 	}
 	if _, err := s.Reroll("2026-12-10"); !errors.Is(err, ErrPastDate) {
@@ -407,8 +419,8 @@ func TestDaily_OnlyR2ImageCharacters(t *testing.T) {
 	if p.SourceSetID == nil || *p.SourceSetID != mixed.ID {
 		t.Fatalf("wrong source set: %v", p.SourceSetID)
 	}
-	if len(p.Characters) != 14 {
-		t.Fatalf("want 14 R2 characters on board, got %d", len(p.Characters))
+	if len(p.Characters) != dailyBoardSize {
+		t.Fatalf("want %d R2 characters on board, got %d", dailyBoardSize, len(p.Characters))
 	}
 	for _, c := range p.Characters {
 		if !strings.HasPrefix(c.Image, config.R2PublicURL+"/") {
