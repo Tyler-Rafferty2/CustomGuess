@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -567,7 +568,8 @@ func (h *AdminHandler) dailyAdminError(w http.ResponseWriter, err error) {
 	case errors.Is(err, services.ErrPastDate),
 		errors.Is(err, services.ErrSetNotSchedulable),
 		errors.Is(err, services.ErrSetTooSmall),
-		errors.Is(err, services.ErrSourceSetGone):
+		errors.Is(err, services.ErrSourceSetGone),
+		errors.Is(err, services.ErrBeforeLaunch):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		http.Error(w, "no puzzle for that date", http.StatusNotFound)
@@ -619,9 +621,15 @@ func (h *AdminHandler) GetDaily(w http.ResponseWriter, r *http.Request) {
 		h.dailyAdminError(w, err)
 		return
 	}
+	todayAttempts, err := h.Daily.TodayAttemptCount()
+	if err != nil {
+		h.dailyAdminError(w, err)
+		return
+	}
 	estUsd := float64(u.InputTokens)/1e6*0.10 + float64(u.OutputTokens)/1e6*0.50
 	h.writeJSON(w, http.StatusOK, map[string]any{
-		"days": list,
+		"days":          list,
+		"todayAttempts": todayAttempts,
 		"usage": map[string]any{
 			"calls":        u.Calls,
 			"limit":        h.Budget.GlobalLimit,
@@ -679,6 +687,38 @@ func (h *AdminHandler) RerollDaily(w http.ResponseWriter, r *http.Request) {
 	}
 	p, err := h.Daily.Reroll(date)
 	if err != nil {
+		h.dailyAdminError(w, err)
+		return
+	}
+	h.writeJSON(w, http.StatusOK, adminDailyDay{Date: p.Date, Number: p.Number, Puzzle: toAdminDailyPuzzle(p)})
+}
+
+// POST /admin/daily/today/replace  {setId?}
+// An empty or missing setId re-rolls today from its current source set.
+// Today's attempts, answers and flags are cleared.
+func (h *AdminHandler) ReplaceTodayDaily(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		SetID string `json:"setId"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+		http.Error(w, "invalid body", http.StatusBadRequest)
+		return
+	}
+	var setID *uuid.UUID
+	if raw := strings.TrimSpace(body.SetID); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			http.Error(w, "invalid set id", http.StatusBadRequest)
+			return
+		}
+		setID = &id
+	}
+	p, err := h.Daily.ReplaceToday(setID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			http.Error(w, "no puzzle for today yet", http.StatusNotFound)
+			return
+		}
 		h.dailyAdminError(w, err)
 		return
 	}

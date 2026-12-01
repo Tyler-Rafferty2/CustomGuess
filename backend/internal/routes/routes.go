@@ -229,6 +229,8 @@ func MountRoutes(r chi.Router) {
 		r.Post("/sets/{id}/clear-reports", adminHandler.ClearReports)
 		r.Get("/poll", adminHandler.GetPollResults)
 		r.Get("/daily", adminHandler.GetDaily)
+		// Static "today" route, registered before the {date} routes.
+		r.Post("/daily/today/replace", adminHandler.ReplaceTodayDaily)
 		r.Put("/daily/{date}", adminHandler.ScheduleDaily)
 		r.Delete("/daily/{date}", adminHandler.ClearDaily)
 		r.Post("/daily/{date}/reroll", adminHandler.RerollDaily)

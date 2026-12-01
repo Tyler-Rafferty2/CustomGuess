@@ -1314,9 +1314,12 @@ function dailyStrip(p) {
   }).join('') + `</div>`;
 }
 
+let dailyTodayAttempts = 0;
+
 async function loadDaily() {
   try {
     const d = await apiFetch('/admin/daily');
+    dailyTodayAttempts = Number(d.todayAttempts) || 0;
     const u = d.usage;
     document.getElementById('daily-usage').textContent =
       `Today: ${u.calls} / ${u.limit} AI calls · ~$${u.estUsd.toFixed(2)}`;
@@ -1325,8 +1328,14 @@ async function loadDaily() {
       const isToday = i === 0;
       const src = p ? (p.source === 'scheduled' ? 'sched' : 'auto') : 'empty';
       const srcLabel = p ? (p.source === 'scheduled' ? 'scheduled' : 'auto') : 'empty';
-      let actions = '<span style="color:var(--text-400)">Read-only</span>';
-      if (!isToday) {
+      let actions;
+      if (isToday) {
+        actions = `<div class="daily-actions">
+          <input class="search-input" placeholder="Set UUID or gallery URL">
+          <button class="btn-ghost-sm" data-act="replace-today">Replace</button>
+          <button class="btn-ghost-sm" data-act="reroll-today" ${p ? '' : 'disabled'}>Re-roll</button>
+        </div>`;
+      } else {
         const dt = escHtml(day.date);
         actions = `<div class="daily-actions">
           <input class="search-input" placeholder="Set UUID or gallery URL">
@@ -1355,9 +1364,25 @@ document.getElementById('daily-tbody').addEventListener('click', async (ev) => {
   if (!btn || btn.disabled) return;
   const date = btn.dataset.date;
   const act = btn.dataset.act;
+  let todaySetId = null;
+  if (act === 'replace-today' || act === 'reroll-today') {
+    if (act === 'replace-today') {
+      todaySetId = extractSetId(btn.parentElement.querySelector('input').value);
+      if (!todaySetId) { showToast('Enter a set UUID or gallery URL', 'error'); return; }
+    }
+    const n = dailyTodayAttempts;
+    const who = n === 0
+      ? 'No one has played today yet.'
+      : `${n} player(s) have already started today — their games, answers and flags will be cleared.`;
+    if (!confirm(`Replace today's puzzle? ${who}`)) return;
+  }
   btn.disabled = true;
   try {
-    if (act === 'schedule') {
+    if (act === 'replace-today' || act === 'reroll-today') {
+      const body = todaySetId ? { setId: todaySetId } : {};
+      await apiFetch('/admin/daily/today/replace', { method: 'POST', body: JSON.stringify(body) });
+      showToast(todaySetId ? "Replaced today's puzzle" : "Re-rolled today's puzzle", 'success');
+    } else if (act === 'schedule') {
       const input = btn.parentElement.querySelector('input');
       const setId = extractSetId(input.value);
       if (!setId) { showToast('Enter a set UUID or gallery URL', 'error'); return; }
