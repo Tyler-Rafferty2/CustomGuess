@@ -11,7 +11,7 @@ export default function DailyPageStyles() {
         .daily-page { min-height: 100vh; background: var(--bg); display: flex; flex-direction: column; }
         .daily {
           flex: 1; width: 100%; box-sizing: border-box;
-          max-width: 1080px; margin: 0 auto; padding: 24px 16px 48px;
+          max-width: 1280px; margin: 0 auto; padding: 24px 16px 48px;
           font-family: 'DM Sans', sans-serif; color: var(--text-900);
         }
         @media (min-width: 768px) { .daily { padding: 32px 24px 64px; } }

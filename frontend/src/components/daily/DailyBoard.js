@@ -134,10 +134,10 @@ export default function DailyBoard({
       <style>{`
         .dboard {
           list-style: none; margin: 0; padding: 0;
-          display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
+          display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
         }
         @media (min-width: 640px) {
-          .dboard { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+          .dboard { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
         }
         .dboard__cell { min-width: 0; }
 
