@@ -1,4 +1,5 @@
 import DailyClient from "./DailyClient";
+import { DAILY_PUBLIC } from "@/lib/flags";
 
 const TITLE = "Daily Guess Who Puzzle — CustomGuess";
 const DESCRIPTION =
@@ -11,6 +12,8 @@ export const metadata = {
   alternates: {
     canonical: "/daily",
   },
+  // Hidden until launch: reachable by URL, but kept out of search results.
+  ...(DAILY_PUBLIC ? {} : { robots: { index: false, follow: false } }),
   openGraph: {
     title: TITLE,
     description: DESCRIPTION,

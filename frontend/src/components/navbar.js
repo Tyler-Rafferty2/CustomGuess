@@ -8,6 +8,7 @@ import FriendsDropdown from "@/components/social/FriendsDropdown";
 import { LogOut, Settings, HelpCircle, Volume2, VolumeX, X, Home, PlusSquare, Users, ChevronDown, User, Swords, LayoutGrid, CalendarDays } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import useMediaQuery from '@mui/material/useMediaQuery';
+import { DAILY_PUBLIC } from "@/lib/flags";
 
 /* ─────────────────────────────────────────────
    Design tokens — v3.0 schema
@@ -31,7 +32,7 @@ const T = {
 
 const NAV_ITEMS = [
     { label: "Home", href: "/", Icon: Home },
-    { label: "Daily", href: "/daily", Icon: CalendarDays },
+    ...(DAILY_PUBLIC ? [{ label: "Daily", href: "/daily", Icon: CalendarDays }] : []),
     { label: "Browse Sets", href: "/gallery", Icon: LayoutGrid },
     { label: "Create Lobby", href: "/create", Icon: PlusSquare },
     { label: "Lobbies", href: "/lobby", Icon: Users },
@@ -663,7 +664,7 @@ function LeaveModal({ open, onCancel, onConfirm }) {
 function BottomTabBar({ pathname, onNavigate }) {
     const tabs = [
         { label: "Home",   href: "/",        Icon: Home },
-        { label: "Daily",  href: "/daily",   Icon: CalendarDays },
+        ...(DAILY_PUBLIC ? [{ label: "Daily",  href: "/daily",   Icon: CalendarDays }] : []),
         { label: "Sets",   href: "/gallery", Icon: LayoutGrid },
         { label: "Create", href: "/create",  Icon: PlusSquare },
         { label: "Browse", href: "/lobby",   Icon: Users },

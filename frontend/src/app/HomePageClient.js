@@ -5,6 +5,7 @@ import Link from "next/link";
 import Navbar from "../components/navbar";
 import Footer from "../components/footer";
 import DailyCard from "../components/DailyCard";
+import { DAILY_PUBLIC } from "@/lib/flags";
 import { useContext, useState } from "react";
 import { UserContext } from "@/context/UserContext";
 import { motion } from "framer-motion";
@@ -299,7 +300,7 @@ export default function HomePageClient({ popularSets = [], faq = [] }) {
               </p>
             </div>
 
-            <DailyCard />
+            {DAILY_PUBLIC && <DailyCard />}
 
             <div style={{ height: 1, background: T.border }} />
 
