@@ -133,13 +133,35 @@ function writeHistory(history) {
     }
 }
 
-// Idempotent per puzzle number: the first recorded result wins.
-export function recordLocalResult(number, status, score) {
+// History keys are "<number>:<puzzleId>", so a puzzle replaced mid-day can be
+// played and recorded again. Older entries are keyed by number only.
+function historyKey(number, puzzleId) {
+    return puzzleId ? `${number}:${puzzleId}` : String(number);
+}
+
+// Idempotent per puzzle (number + id): the first recorded result wins.
+export function recordLocalResult(number, status, score, puzzleId) {
     if (status !== 'won' && status !== 'lost') return;
     const history = readHistory();
-    if (history[number]) return;
-    history[number] = { status, score: status === 'won' ? score : 0 };
+    const key = historyKey(number, puzzleId);
+    if (history[key]) return;
+    history[key] = { number: Number(number), puzzleId: puzzleId || null, status, score: status === 'won' ? score : 0, at: Date.now() };
     writeHistory(history);
+}
+
+// Collapses history to one entry per puzzle number: the latest recorded
+// result wins (legacy number-only entries count as oldest).
+function historyByNumber() {
+    const byNumber = {};
+    for (const [key, entry] of Object.entries(readHistory())) {
+        if (!entry || typeof entry !== 'object') continue;
+        const n = Number(entry.number ?? key.split(':')[0]);
+        if (!Number.isFinite(n)) continue;
+        const at = Number(entry.at) || 0;
+        const prev = byNumber[n];
+        if (!prev || at >= (Number(prev.at) || 0)) byNumber[n] = entry;
+    }
+    return byNumber;
 }
 
 /**
@@ -148,11 +170,7 @@ export function recordLocalResult(number, status, score) {
  * resets the current streak; without it the streak ends at the latest result.
  */
 export function localStats(todayNumber, max = DAILY_MAX_QUESTIONS) {
-    const rawHistory = readHistory();
-    const history = {};
-    for (const [key, entry] of Object.entries(rawHistory)) {
-        if (entry && typeof entry === 'object') history[key] = entry;
-    }
+    const history = historyByNumber();
     const distribution = {};
     for (const k of distributionKeys(max)) distribution[k] = 0;
     const numbers = Object.keys(history)
@@ -211,9 +229,11 @@ export function localStats(todayNumber, max = DAILY_MAX_QUESTIONS) {
 // Flip state (localStorage)
 // ---------------------------------------------------------------------------
 
-export function loadFlips(number) {
+// Keyed by puzzle id, so flips from a replaced board don't carry over.
+export function loadFlips(puzzleId) {
+    if (!puzzleId) return new Set();
     try {
-        const raw = localStorage.getItem(`${FLIPS_PREFIX}${number}`);
+        const raw = localStorage.getItem(`${FLIPS_PREFIX}${puzzleId}`);
         if (!raw) return new Set();
         const parsed = JSON.parse(raw);
         return new Set(Array.isArray(parsed) ? parsed : []);
@@ -222,9 +242,10 @@ export function loadFlips(number) {
     }
 }
 
-export function saveFlips(number, set) {
+export function saveFlips(puzzleId, set) {
+    if (!puzzleId) return;
     try {
-        localStorage.setItem(`${FLIPS_PREFIX}${number}`, JSON.stringify([...set]));
+        localStorage.setItem(`${FLIPS_PREFIX}${puzzleId}`, JSON.stringify([...set]));
     } catch {
         // Ignore storage failures.
     }

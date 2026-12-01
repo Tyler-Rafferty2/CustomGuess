@@ -13,6 +13,7 @@ import DailyPageStyles from "@/components/daily/DailyPageStyles";
 
 const REVEAL_DELAY_MS = 700; // let the board settle (600ms flip) before the modal opens
 const ROLLOVER_NOTICE = "A new puzzle started — here's today's board.";
+const REPLACED_NOTICE = "Today's puzzle was changed — here's the new board.";
 
 const isFinished = (status) => status === "won" || status === "lost";
 
@@ -46,8 +47,10 @@ export default function DailyClient() {
   const [resultOpen, setResultOpen] = useState(false);
   const [rolloverNotice, setRolloverNotice] = useState("");
   const revealTimer = useRef(null);
-  // Number of the puzzle on screen, to spot a midnight rollover in responses.
+  // Number and id of the puzzle on screen, to spot a midnight rollover or an
+  // admin replacing today's puzzle in responses.
   const shownNumber = useRef(null);
+  const shownPuzzleId = useRef(null);
 
   useEffect(() => {
     const timer = revealTimer;
@@ -58,12 +61,13 @@ export default function DailyClient() {
   // (idempotent, so a refresh after finishing keeps streaks right).
   const recordIfFinished = (state) => {
     if (isGuest && state && isFinished(state.status)) {
-      recordLocalResult(state.number, state.status, state.score);
+      recordLocalResult(state.number, state.status, state.score, state.puzzleId);
     }
   };
 
   const showPuzzle = (state) => {
     shownNumber.current = state.number;
+    shownPuzzleId.current = state.puzzleId ?? null;
     setPuzzle(state);
   };
 
@@ -80,22 +84,33 @@ export default function DailyClient() {
   // Shows a freshly loaded board (initial load, user change or rollover).
   const showFreshPuzzle = (state) => {
     showPuzzle(state);
-    setFlips(loadFlips(state.number));
+    setFlips(loadFlips(state.puzzleId));
     recordIfFinished(state);
     setResultOpen(isFinished(state.status));
   };
 
-  const isRollover = (state) =>
-    shownNumber.current != null && state?.number != null && state.number !== shownNumber.current;
+  // Returns the notice to show if state is for a different puzzle than the one
+  // on screen: a new number (midnight rollover) or, for the same number, a new
+  // id (today's puzzle was replaced). Returns "" when it's the same puzzle.
+  const puzzleChange = (state) => {
+    if (shownNumber.current != null && state?.number != null && state.number !== shownNumber.current) {
+      return ROLLOVER_NOTICE;
+    }
+    if (shownPuzzleId.current && state?.puzzleId && state.puzzleId !== shownPuzzleId.current) {
+      return REPLACED_NOTICE;
+    }
+    return "";
+  };
 
-  // A response came back for a different puzzle (e.g. after midnight):
-  // reload today's state and say so instead of silently swapping boards.
-  const handleRollover = async () => {
+  // A response came back for a different puzzle (after midnight, or today's
+  // puzzle was replaced): reload today's state and say so instead of silently
+  // swapping boards.
+  const handleRollover = async (notice) => {
     resetInteraction();
     const res = await fetchDaily();
     if (res.ok && res.data && Array.isArray(res.data.board)) {
       showFreshPuzzle(res.data);
-      setRolloverNotice(ROLLOVER_NOTICE);
+      setRolloverNotice(notice || ROLLOVER_NOTICE);
     } else {
       setReloadKey((k) => k + 1);
     }
@@ -141,7 +156,8 @@ export default function DailyClient() {
   const resync = async () => {
     const res = await fetchDaily();
     if (!res.ok || !res.data) return;
-    if (isRollover(res.data)) handleRollover();
+    const change = puzzleChange(res.data);
+    if (change) handleRollover(change);
     else if (isFinished(res.data.status)) finish(res.data);
     else showPuzzle(res.data);
   };
@@ -155,8 +171,9 @@ export default function DailyClient() {
     try {
       const res = await askDaily(question);
       if (res.ok && res.data?.state) {
-        if (isRollover(res.data.state)) {
-          await handleRollover();
+        const change = puzzleChange(res.data.state);
+        if (change) {
+          await handleRollover(change);
           return true;
         }
         showPuzzle(res.data.state);
@@ -178,12 +195,14 @@ export default function DailyClient() {
     try {
       const res = await guessDaily(selectedId);
       if (res.ok && res.data) {
-        if (isRollover(res.data)) handleRollover();
+        const change = puzzleChange(res.data);
+        if (change) handleRollover(change);
         else finish(res.data);
         return;
       }
       setGuessError(res.data?.error || "Couldn't submit your guess. Please try again.");
-      // 400 can mean the board rolled over at midnight; resync detects that.
+      // 400 can mean the board rolled over at midnight or was replaced (the
+      // guessed character is no longer on it); resync detects that.
       if (res.status === 409 || res.status === 400) resync();
     } finally {
       setGuessing(false);
@@ -196,7 +215,7 @@ export default function DailyClient() {
     if (next.has(id)) next.delete(id);
     else next.add(id);
     setFlips(next);
-    saveFlips(puzzle.number, next);
+    saveFlips(puzzle.puzzleId, next);
   };
 
   const cancelGuess = () => {
