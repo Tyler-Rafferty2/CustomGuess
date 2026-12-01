@@ -3,7 +3,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { UserContext } from "@/context/UserContext";
 import Navbar from "@/components/navbar";
-import { askDaily, fetchDaily, guessDaily, loadFlips, recordLocalResult, saveFlips } from "@/lib/daily";
+import { askDaily, dailyMax, fetchDaily, guessDaily, loadFlips, recordLocalResult, saveFlips } from "@/lib/daily";
 import { userProfilePath } from "@/lib/slug";
 import DailyBoard from "@/components/daily/DailyBoard";
 import QuestionPanel from "@/components/daily/QuestionPanel";
@@ -11,7 +11,6 @@ import GuessBar from "@/components/daily/GuessBar";
 import DailyResultModal from "@/components/daily/DailyResultModal";
 import DailyPageStyles from "@/components/daily/DailyPageStyles";
 
-const DEFAULT_MAX = 8;
 const REVEAL_DELAY_MS = 700; // let the board settle (600ms flip) before the modal opens
 const ROLLOVER_NOTICE = "A new puzzle started — here's today's board.";
 
@@ -206,7 +205,7 @@ export default function DailyClient() {
     setGuessError("");
   };
 
-  const max = puzzle?.max || DEFAULT_MAX;
+  const max = dailyMax(puzzle);
   const used = puzzle?.used || 0;
   const finished = !!puzzle && isFinished(puzzle.status);
   const forcedGuess = !!puzzle && !finished && used >= max;

@@ -3,9 +3,7 @@
 import Link from "next/link";
 import { useContext, useEffect, useState } from "react";
 import { UserContext } from "@/context/UserContext";
-import { fetchDaily } from "@/lib/daily";
-
-const MAX_QUESTIONS = 8;
+import { dailyMax, fetchDaily } from "@/lib/daily";
 
 function formatCountdown(target, now) {
   const ms = new Date(target).getTime() - now;
@@ -47,8 +45,9 @@ export default function DailyCard() {
   const finished = won || lost;
   const countdown = finished ? formatCountdown(daily.nextRollover, now) : null;
 
-  let headline = "One hidden character. Eight questions.";
-  if (won) headline = `Solved in ${daily.score}/${MAX_QUESTIONS}`;
+  const max = dailyMax(daily);
+  let headline = `One hidden character. ${max} questions.`;
+  if (won) headline = `Solved in ${daily.score}/${max}`;
   else if (lost) headline = "Better luck tomorrow";
 
   let cta = "Play today's";

@@ -2,23 +2,23 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
-import { fetchDailyStats, localStats } from "@/lib/daily";
+import { DAILY_MAX_QUESTIONS, distributionKeys, fetchDailyStats, localStats } from "@/lib/daily";
 
 const EASE_OUT = [0.0, 0.0, 0.2, 1];
-const ROWS = ["1", "2", "3", "4", "5", "6", "7", "8", "X"];
 
 /**
  * Stats block for the result modal. Signed-in players read server stats;
  * guests read localStorage (the caller has already recorded today's result).
  */
-export default function DailyStats({ isGuest, number, todayKey }) {
+export default function DailyStats({ isGuest, number, todayKey, max = DAILY_MAX_QUESTIONS }) {
+  const ROWS = distributionKeys(max);
   const reduceMotion = useReducedMotion();
   const [stats, setStats] = useState(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
     if (isGuest) {
-      setStats(localStats(number));
+      setStats(localStats(number, max));
       setError("");
       return;
     }
@@ -33,7 +33,7 @@ export default function DailyStats({ isGuest, number, todayKey }) {
       }
     });
     return () => { cancelled = true; };
-  }, [isGuest, number]);
+  }, [isGuest, number, max]);
 
   const dist = stats?.distribution || {};
   const maxCount = Math.max(1, ...ROWS.map((k) => dist[k] || 0));

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Check, Copy, X } from "lucide-react";
-import { buildShareText } from "@/lib/daily";
+import { buildShareText, dailyMax } from "@/lib/daily";
 import { imgUrl } from "@/lib/imgUrl";
 import DailyStats from "./DailyStats";
 
@@ -52,7 +52,7 @@ function ResultDialog({ onClose, puzzle, isGuest }) {
   const remaining = useCountdown(puzzle.nextRollover);
 
   const won = puzzle.status === "won";
-  const max = puzzle.max || 8;
+  const max = dailyMax(puzzle);
   const scoreLabel = won ? puzzle.score : "X";
   const hidden = puzzle.hidden;
   const hiddenSrc = hidden ? imgUrl(hidden.image) : null;
@@ -62,6 +62,7 @@ function ResultDialog({ onClose, puzzle, isGuest }) {
     questions: puzzle.questions,
     status: puzzle.status,
     score: puzzle.score,
+    max,
     origin: typeof window !== "undefined" ? window.location.origin : "https://customguess.com",
   });
   const canWebShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
@@ -259,7 +260,7 @@ function ResultDialog({ onClose, puzzle, isGuest }) {
             </div>
           </div>
 
-          <DailyStats isGuest={isGuest} number={puzzle.number} todayKey={won ? String(puzzle.score) : "X"} />
+          <DailyStats isGuest={isGuest} number={puzzle.number} max={max} todayKey={won ? String(Math.min(Math.max(puzzle.score || 1, 1), max)) : "X"} />
         </div>
 
         <div className="dresult__foot">

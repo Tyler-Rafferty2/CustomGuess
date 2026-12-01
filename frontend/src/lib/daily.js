@@ -2,7 +2,25 @@ import { apiFetch } from '@/lib/api';
 
 const HISTORY_KEY = 'daily-history-v1';
 const FLIPS_PREFIX = 'daily-flips-';
-const MAX_QUESTIONS = 8;
+
+// Questions per daily puzzle. The server's `max` is authoritative; this is the
+// fallback when a response doesn't carry it. Keep in sync with the backend's
+// DailyMaxQuestions.
+export const DAILY_MAX_QUESTIONS = 6;
+
+// Returns the question limit from a puzzle/state object, falling back to 6.
+export function dailyMax(source) {
+    const n = Number(source?.max);
+    return Number.isInteger(n) && n > 0 ? n : DAILY_MAX_QUESTIONS;
+}
+
+// Distribution keys "1".."max" plus "X", in display order.
+export function distributionKeys(max = DAILY_MAX_QUESTIONS) {
+    const keys = [];
+    for (let i = 1; i <= max; i++) keys.push(String(i));
+    keys.push('X');
+    return keys;
+}
 
 // ---------------------------------------------------------------------------
 // API
@@ -76,7 +94,7 @@ export function fetchDailyStats() {
 
 const VERDICT_EMOJI = { yes: '🟩', no: '🟥', unclear: '⬜' };
 
-export function buildShareText({ number, questions, status, score, origin }) {
+export function buildShareText({ number, questions, status, score, origin, max = DAILY_MAX_QUESTIONS }) {
     const won = status === 'won';
     const scoreLabel = won ? score : 'X';
     const squares = (questions || [])
@@ -86,7 +104,7 @@ export function buildShareText({ number, questions, status, score, origin }) {
     const result = won ? '✅' : '❌';
     const base = (origin || '').replace(/\/+$/, '');
     return [
-        `CustomGuess Daily #${number} — ${scoreLabel}/${MAX_QUESTIONS}`,
+        `CustomGuess Daily #${number} — ${scoreLabel}/${max}`,
         `${squares} ${result}`.trim(),
         `${base}/daily`,
     ].join('\n');
@@ -129,13 +147,14 @@ export function recordLocalResult(number, status, score) {
  * Task 11 must pass todayNumber (the current puzzle number) so a missed day
  * resets the current streak; without it the streak ends at the latest result.
  */
-export function localStats(todayNumber) {
+export function localStats(todayNumber, max = DAILY_MAX_QUESTIONS) {
     const rawHistory = readHistory();
     const history = {};
     for (const [key, entry] of Object.entries(rawHistory)) {
         if (entry && typeof entry === 'object') history[key] = entry;
     }
-    const distribution = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, X: 0 };
+    const distribution = {};
+    for (const k of distributionKeys(max)) distribution[k] = 0;
     const numbers = Object.keys(history)
         .map(Number)
         .filter((n) => Number.isFinite(n))
@@ -151,8 +170,10 @@ export function localStats(todayNumber) {
         const won = entry.status === 'won';
         if (won) {
             wins++;
-            const key = String(entry.score);
-            if (key in distribution) distribution[key]++;
+            // Clamp like the server: 0 buckets with 1, and anything above the
+            // limit (e.g. results saved under an older, larger limit) with max.
+            const score = Math.min(Math.max(Number(entry.score) || 1, 1), max);
+            distribution[String(score)]++;
         } else {
             distribution.X++;
         }
