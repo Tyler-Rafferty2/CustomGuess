@@ -76,12 +76,14 @@ export function fetchDaily() {
     return request('/daily');
 }
 
-export function askDaily(question) {
-    return postJSON('/daily/question', { question });
+// puzzleId is the puzzle on screen; the server answers 409 if it is no
+// longer today's (rollover or replaced) without recording anything.
+export function askDaily(question, puzzleId) {
+    return postJSON('/daily/question', { question, puzzleId });
 }
 
-export function guessDaily(characterId) {
-    return postJSON('/daily/guess', { characterId });
+export function guessDaily(characterId, puzzleId) {
+    return postJSON('/daily/guess', { characterId, puzzleId });
 }
 
 export function fetchDailyStats() {

@@ -529,3 +529,31 @@ func TestStats_StreakBrokenByMissedDay(t *testing.T) {
 		t.Fatalf("yesterday streak %+v", st)
 	}
 }
+
+func TestAskGuess_StalePuzzleID(t *testing.T) {
+	ai := &fakeAnswerer{}
+	s, p := newDailyGameTest(t, ai)
+	u := uuid.New()
+	stale := uuid.New()
+
+	if _, err := s.AskPuzzle(context.Background(), u, "1.2.3.4", "Wearing a hat?", stale); !errors.Is(err, ErrPuzzleChanged) {
+		t.Fatalf("ask: want ErrPuzzleChanged, got %v", err)
+	}
+	if _, err := s.GuessPuzzle(u, p.HiddenCharacterID, stale); !errors.Is(err, ErrPuzzleChanged) {
+		t.Fatalf("guess: want ErrPuzzleChanged, got %v", err)
+	}
+	if ai.Calls() != 0 {
+		t.Fatalf("AI called %d times", ai.Calls())
+	}
+	if c := countDailyRows(t, s.DB, &models.DailyAttempt{}, "user_id = ?", u); c != 0 {
+		t.Fatalf("attempt created: %d", c)
+	}
+
+	// The current id (and uuid.Nil) pass the check.
+	if _, err := s.AskPuzzle(context.Background(), u, "1.2.3.4", "Wearing a hat?", p.ID); err != nil {
+		t.Fatalf("current id: %v", err)
+	}
+	if _, err := s.AskPuzzle(context.Background(), u, "1.2.3.4", "Wearing glasses?", uuid.Nil); err != nil {
+		t.Fatalf("nil id: %v", err)
+	}
+}

@@ -169,7 +169,7 @@ export default function DailyClient() {
     setAskNotice("");
     setRolloverNotice("");
     try {
-      const res = await askDaily(question);
+      const res = await askDaily(question, shownPuzzleId.current);
       if (res.ok && res.data?.state) {
         const change = puzzleChange(res.data.state);
         if (change) {
@@ -181,6 +181,7 @@ export default function DailyClient() {
         return true;
       }
       setAskError(res.data?.error || "Something went wrong. Please try again.");
+      // 409 also means today's puzzle changed; resync spots that and reloads.
       if (res.status === 409) resync();
       return false;
     } finally {
@@ -193,7 +194,7 @@ export default function DailyClient() {
     setGuessing(true);
     setGuessError("");
     try {
-      const res = await guessDaily(selectedId);
+      const res = await guessDaily(selectedId, shownPuzzleId.current);
       if (res.ok && res.data) {
         const change = puzzleChange(res.data);
         if (change) handleRollover(change);

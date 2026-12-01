@@ -32,6 +32,9 @@ var (
 	ErrTooManyInvalid  = errors.New("too many invalid questions")
 	ErrNotOnBoard      = errors.New("character is not on today's board")
 	ErrAIUnavailable   = errors.New("the answer machine is resting, try again later")
+	// ErrPuzzleChanged: the client's puzzleId is no longer today's puzzle
+	// (midnight rollover, or the admin replaced today's puzzle).
+	ErrPuzzleChanged = errors.New("today's puzzle changed")
 )
 
 // DailyGameService runs a player's daily attempt: state, questions, guess, stats.
@@ -344,9 +347,29 @@ func (s *DailyGameService) askAI(ctx context.Context, p *models.DailyPuzzle, ip,
 // Ask records one question on today's attempt. The row lock is never held
 // across the AI call: limits are checked, the lock released, the AI called,
 // then the row re-locked and limits re-checked before appending.
+// checkPuzzleID returns ErrPuzzleChanged when the client sent a puzzle id
+// that isn't today's. uuid.Nil (old clients) skips the check.
+func checkPuzzleID(p *models.DailyPuzzle, clientPuzzleID uuid.UUID) error {
+	if clientPuzzleID != uuid.Nil && clientPuzzleID != p.ID {
+		return ErrPuzzleChanged
+	}
+	return nil
+}
+
+// Ask is AskPuzzle without the stale-page check.
 func (s *DailyGameService) Ask(ctx context.Context, userID uuid.UUID, ip, question string) (DailyAskResult, error) {
+	return s.AskPuzzle(ctx, userID, ip, question, uuid.Nil)
+}
+
+// AskPuzzle asks a question about today's puzzle. clientPuzzleID is the
+// puzzle the client is showing; if it isn't today's, nothing is recorded and
+// ErrPuzzleChanged is returned.
+func (s *DailyGameService) AskPuzzle(ctx context.Context, userID uuid.UUID, ip, question string, clientPuzzleID uuid.UUID) (DailyAskResult, error) {
 	p, err := s.Puzzles.Today()
 	if err != nil {
+		return DailyAskResult{}, err
+	}
+	if err := checkPuzzleID(p, clientPuzzleID); err != nil {
 		return DailyAskResult{}, err
 	}
 
@@ -430,10 +453,19 @@ func (s *DailyGameService) Ask(ctx context.Context, userID uuid.UUID, ip, questi
 	return res, nil
 }
 
-// Guess finishes today's attempt with the given character.
+// Guess is GuessPuzzle without the stale-page check.
 func (s *DailyGameService) Guess(userID uuid.UUID, characterID uuid.UUID) (DailyStateView, error) {
+	return s.GuessPuzzle(userID, characterID, uuid.Nil)
+}
+
+// GuessPuzzle finishes today's attempt with the given character. A
+// clientPuzzleID that isn't today's returns ErrPuzzleChanged.
+func (s *DailyGameService) GuessPuzzle(userID uuid.UUID, characterID uuid.UUID, clientPuzzleID uuid.UUID) (DailyStateView, error) {
 	p, err := s.Puzzles.Today()
 	if err != nil {
+		return DailyStateView{}, err
+	}
+	if err := checkPuzzleID(p, clientPuzzleID); err != nil {
 		return DailyStateView{}, err
 	}
 	var a *models.DailyAttempt
