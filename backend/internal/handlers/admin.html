@@ -235,6 +235,38 @@ body {
 .daily-strip .daily-hidden { border-color: var(--accent); }
 .daily-actions { display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; }
 .daily-actions .search-input { margin-bottom: 0; width: 220px; height: 30px; font-size: 13px; }
+.daily-pick-summary { color: var(--text-600); font-size: 12px; }
+.daily-pick-summary:empty { display: none; }
+
+/* Daily face picker */
+.face-info { color: var(--text-600); font-size: 13px; margin-bottom: var(--s4); line-height: 1.5; }
+.face-warn { color: var(--accent-dim); }
+.face-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: var(--s3); max-height: 60vh; overflow-y: auto; padding: var(--s1);
+}
+.face-tile { position: relative; }
+.face-pick {
+  display: flex; flex-direction: column; align-items: center; gap: var(--s1);
+  width: 100%; padding: var(--s1); cursor: pointer;
+  background: var(--surface-0); border: 2px solid var(--border); border-radius: var(--r);
+  font: inherit; color: var(--text-900);
+}
+.face-pick img, .face-pick .daily-ph {
+  width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--r); background: var(--surface-2);
+}
+.face-pick:focus-visible, .face-star:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.face-name { font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.face-tile--on .face-pick { border-color: var(--accent); background: var(--surface-1); }
+.face-star {
+  position: absolute; top: var(--s1); right: var(--s1);
+  width: 26px; height: 26px; border-radius: 50%; cursor: pointer;
+  background: var(--surface-0); border: 1px solid var(--border-strong);
+  color: var(--text-400); font-size: 15px; line-height: 1;
+}
+.face-tile--star .face-star { background: var(--accent); border-color: var(--accent); color: #fff; }
+.face-footer { display: flex; align-items: center; gap: var(--s3); margin-top: var(--s5); flex-wrap: wrap; }
+.face-count { font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* Daily History */
 .hist-toolbar { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s4); flex-wrap: wrap; }
@@ -792,6 +824,25 @@ body {
 
 <div class="toast-container" id="toast-container"></div>
 
+<!-- Daily face picker -->
+<div class="modal-overlay" id="face-modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="face-modal-title">
+    <div class="modal__header">
+      <div class="modal__title" id="face-modal-title">Choose faces</div>
+      <button class="modal__close" id="face-modal-close" aria-label="Close">✕</button>
+    </div>
+    <p class="face-info" id="face-modal-info"></p>
+    <div class="face-grid" id="face-grid"></div>
+    <div class="face-footer">
+      <span class="face-count" id="face-count">0/12</span>
+      <button class="btn-ghost-sm" id="face-clear" type="button">Clear selection</button>
+      <span style="flex:1"></span>
+      <button class="btn-ghost-sm" id="face-cancel" type="button">Cancel</button>
+      <button class="btn-primary" id="face-save" type="button">Use these faces</button>
+    </div>
+  </div>
+</div>
+
 <!-- User Sets Modal -->
 <div class="modal-overlay" id="sets-modal" hidden onclick="handleOverlayClick(event)">
   <div class="modal">
@@ -1315,6 +1366,59 @@ function dailyStrip(p) {
 }
 
 let dailyTodayAttempts = 0;
+// Hand-picked faces per row, kept until Schedule/Replace succeeds:
+// date -> { setId, setName, input, ids: [charId], names: {charId: name}, hiddenId }
+const dailyPicks = new Map();
+
+function dailyPickSummary(date) {
+  const pk = dailyPicks.get(date);
+  if (!pk || !pk.ids.length) return '';
+  const star = pk.hiddenId ? ` · ★ ${pk.names[pk.hiddenId] || '?'}` : '';
+  return `${pk.ids.length} picked${star}`;
+}
+
+function refreshPickSummary(date) {
+  document.querySelectorAll('[data-pick-summary]').forEach(el => {
+    if (el.dataset.pickSummary === date) el.textContent = dailyPickSummary(date);
+  });
+}
+
+// Body fields for a row's picks, or {} when none. Errors if the picks were
+// made for a different set than the one now in the input.
+function dailyPickBody(date, setId) {
+  const pk = dailyPicks.get(date);
+  if (!pk || !pk.ids.length) return {};
+  if (pk.setId.toLowerCase() !== String(setId).toLowerCase()) {
+    throw new Error('Picked faces are for a different set — choose faces again or clear them.');
+  }
+  const body = { characterIds: pk.ids };
+  if (pk.hiddenId) body.hiddenId = pk.hiddenId;
+  return body;
+}
+
+function dailyActionsHtml(day, p, isToday) {
+  const dt = escHtml(day.date);
+  const pk = dailyPicks.get(day.date);
+  const inputVal = pk ? escHtml(pk.input) : '';
+  const input = `<input class="search-input" placeholder="Set UUID or gallery URL" value="${inputVal}">`;
+  const faces = `<button class="btn-ghost-sm" data-act="faces" data-date="${dt}">Choose faces</button>`;
+  const summary = `<span class="daily-pick-summary" data-pick-summary="${dt}">${escHtml(dailyPickSummary(day.date))}</span>`;
+  if (isToday) {
+    return `<div class="daily-actions">
+      ${input}${faces}
+      <button class="btn-ghost-sm" data-act="replace-today" data-date="${dt}">Replace</button>
+      <button class="btn-ghost-sm" data-act="reroll-today" data-date="${dt}" ${p ? '' : 'disabled'}>Re-roll</button>
+      ${summary}
+    </div>`;
+  }
+  return `<div class="daily-actions">
+    ${input}${faces}
+    <button class="btn-ghost-sm" data-act="schedule" data-date="${dt}">Schedule</button>
+    <button class="btn-ghost-sm" data-act="clear" data-date="${dt}" ${p ? '' : 'disabled'}>Clear</button>
+    <button class="btn-ghost-sm" data-act="reroll" data-date="${dt}" ${p ? '' : 'disabled'}>Re-roll</button>
+    ${summary}
+  </div>`;
+}
 
 async function loadDaily() {
   try {
@@ -1328,29 +1432,13 @@ async function loadDaily() {
       const isToday = i === 0;
       const src = p ? (p.source === 'scheduled' ? 'sched' : 'auto') : 'empty';
       const srcLabel = p ? (p.source === 'scheduled' ? 'scheduled' : 'auto') : 'empty';
-      let actions;
-      if (isToday) {
-        actions = `<div class="daily-actions">
-          <input class="search-input" placeholder="Set UUID or gallery URL">
-          <button class="btn-ghost-sm" data-act="replace-today">Replace</button>
-          <button class="btn-ghost-sm" data-act="reroll-today" ${p ? '' : 'disabled'}>Re-roll</button>
-        </div>`;
-      } else {
-        const dt = escHtml(day.date);
-        actions = `<div class="daily-actions">
-          <input class="search-input" placeholder="Set UUID or gallery URL">
-          <button class="btn-ghost-sm" data-act="schedule" data-date="${dt}">Schedule</button>
-          <button class="btn-ghost-sm" data-act="clear" data-date="${dt}" ${p ? '' : 'disabled'}>Clear</button>
-          <button class="btn-ghost-sm" data-act="reroll" data-date="${dt}" ${p ? '' : 'disabled'}>Re-roll</button>
-        </div>`;
-      }
       return `<tr>
         <td style="color:var(--text-900);font-weight:500">${escHtml(day.date)}${isToday ? ' (today)' : ''}</td>
         <td>${day.number}</td>
         <td><span class="badge badge--${src}">${srcLabel}</span></td>
         <td>${p ? escHtml(p.setName) : '—'}</td>
         <td>${p ? dailyStrip(p) : '—'}</td>
-        <td>${actions}</td>
+        <td>${dailyActionsHtml(day, p, isToday)}</td>
       </tr>`;
     }).join('');
   } catch (e) {
@@ -1359,34 +1447,48 @@ async function loadDaily() {
 }
 sectionLoaders.daily = () => { loadDaily(); loadHistoryOnce(); };
 
+// Re-reads today's attempt count so the confirm text isn't stale.
+async function freshTodayAttempts() {
+  const d = await apiFetch('/admin/daily');
+  dailyTodayAttempts = Number(d.todayAttempts) || 0;
+  return dailyTodayAttempts;
+}
+
 document.getElementById('daily-tbody').addEventListener('click', async (ev) => {
   const btn = ev.target.closest('button[data-act]');
   if (!btn || btn.disabled) return;
   const date = btn.dataset.date;
   const act = btn.dataset.act;
-  let todaySetId = null;
-  if (act === 'replace-today' || act === 'reroll-today') {
-    if (act === 'replace-today') {
-      todaySetId = extractSetId(btn.parentElement.querySelector('input').value);
-      if (!todaySetId) { showToast('Enter a set UUID or gallery URL', 'error'); return; }
-    }
-    const n = dailyTodayAttempts;
-    const who = n === 0
-      ? 'No one has played today yet.'
-      : `${n} player(s) have already started today — their games, answers and flags will be cleared.`;
-    if (!confirm(`Replace today's puzzle? ${who}`)) return;
+  const input = btn.parentElement.querySelector('input');
+  if (act === 'faces') {
+    const setId = extractSetId(input.value);
+    if (!setId) { showToast('Enter a set UUID or gallery URL first', 'error'); return; }
+    openFacePicker(date, setId, input.value);
+    return;
   }
   btn.disabled = true;
   try {
     if (act === 'replace-today' || act === 'reroll-today') {
-      const body = todaySetId ? { setId: todaySetId } : {};
+      let body = {};
+      if (act === 'replace-today') {
+        const setId = extractSetId(input.value);
+        if (!setId) { showToast('Enter a set UUID or gallery URL', 'error'); return; }
+        body = { setId, ...dailyPickBody(date, setId) };
+      }
+      const n = await freshTodayAttempts();
+      const who = n === 0
+        ? 'No one has played today yet.'
+        : `${n} player(s) have already started today — their games, answers and flags will be cleared.`;
+      if (!confirm(`Replace today's puzzle? ${who}`)) return;
       await apiFetch('/admin/daily/today/replace', { method: 'POST', body: JSON.stringify(body) });
-      showToast(todaySetId ? "Replaced today's puzzle" : "Re-rolled today's puzzle", 'success');
+      if (act === 'replace-today') dailyPicks.delete(date);
+      showToast(act === 'replace-today' ? "Replaced today's puzzle" : "Re-rolled today's puzzle", 'success');
     } else if (act === 'schedule') {
-      const input = btn.parentElement.querySelector('input');
       const setId = extractSetId(input.value);
       if (!setId) { showToast('Enter a set UUID or gallery URL', 'error'); return; }
-      await apiFetch(`/admin/daily/${date}`, { method: 'PUT', body: JSON.stringify({ setId }) });
+      const body = { setId, ...dailyPickBody(date, setId) };
+      await apiFetch(`/admin/daily/${date}`, { method: 'PUT', body: JSON.stringify(body) });
+      dailyPicks.delete(date);
       showToast(`Scheduled ${date}`, 'success');
     } else if (act === 'clear') {
       await apiFetch(`/admin/daily/${date}`, { method: 'DELETE' });
@@ -1401,6 +1503,136 @@ document.getElementById('daily-tbody').addEventListener('click', async (ev) => {
   } finally {
     btn.disabled = false;
   }
+});
+
+// ─── Daily face picker ───────────────────────────────────────────────────────
+// Character names and image URLs come from user-made sets: escHtml every
+// string, dailyImgOk + escHtml every image.
+const DAILY_BOARD_SIZE = 12;
+let picker = null; // { date, setId, setName, input, chars, ids: [], hiddenId }
+
+async function openFacePicker(date, setId, inputValue) {
+  let d;
+  try {
+    d = await apiFetch(`/admin/sets/${encodeURIComponent(setId)}/daily-characters`);
+  } catch (e) {
+    showToast(e.message, 'error');
+    return;
+  }
+  const prev = dailyPicks.get(date);
+  const same = prev && prev.setId.toLowerCase() === setId.toLowerCase();
+  const valid = new Set(d.characters.map(c => c.id));
+  const ids = same ? prev.ids.filter(id => valid.has(id)) : [];
+  picker = {
+    date, setId, setName: d.name, input: inputValue, chars: d.characters,
+    ids, hiddenId: same && prev.hiddenId && ids.includes(prev.hiddenId) ? prev.hiddenId : null,
+    public: d.public, reportCount: d.reportCount,
+  };
+  document.getElementById('face-modal-title').textContent = `Choose faces · ${date}`;
+  renderFacePicker();
+  document.getElementById('face-modal').hidden = false;
+  document.body.style.overflow = 'hidden';
+}
+
+function closeFacePicker() {
+  picker = null;
+  document.getElementById('face-modal').hidden = true;
+  document.body.style.overflow = '';
+}
+
+function renderFacePicker() {
+  if (!picker) return;
+  const notes = [];
+  if (!picker.public) notes.push('private');
+  if (picker.reportCount > 0) notes.push('reported');
+  const warn = notes.length
+    ? ` <span class="face-warn">(${escHtml(notes.join(', '))} — scheduling is refused unless it's the daily owner's set)</span>`
+    : '';
+  const small = picker.chars.length < DAILY_BOARD_SIZE
+    ? ` <span class="face-warn">Only ${picker.chars.length} eligible faces; a board needs ${DAILY_BOARD_SIZE}.</span>`
+    : '';
+  document.getElementById('face-modal-info').innerHTML =
+    `<strong>${escHtml(picker.setName)}</strong>${warn} · ${picker.chars.length} eligible faces.${small}
+     Tick up to ${DAILY_BOARD_SIZE}; the rest are filled at random. Star one to make it the secret, or leave it random.`;
+  document.getElementById('face-count').textContent = `${picker.ids.length}/${DAILY_BOARD_SIZE}`;
+  document.getElementById('face-grid').innerHTML = picker.chars.map(c => {
+    const on = picker.ids.includes(c.id);
+    const star = picker.hiddenId === c.id;
+    const id = escHtml(c.id);
+    const img = dailyImgOk(c.image)
+      ? `<img src="${escHtml(c.image)}" alt="" loading="lazy">`
+      : `<div class="daily-ph"></div>`;
+    return `<div class="face-tile${on ? ' face-tile--on' : ''}${star ? ' face-tile--star' : ''}">
+      <button type="button" class="face-pick" data-face="${id}" aria-pressed="${on}" title="${escHtml(c.name)}">
+        ${img}<span class="face-name">${escHtml(c.name)}</span>
+      </button>
+      <button type="button" class="face-star" data-star="${id}" aria-pressed="${star}"
+        aria-label="Make ${escHtml(c.name)} the secret" title="Secret">${star ? '★' : '☆'}</button>
+    </div>`;
+  }).join('');
+}
+
+document.getElementById('face-grid').addEventListener('click', (ev) => {
+  if (!picker) return;
+  const starBtn = ev.target.closest('button[data-star]');
+  const pickBtn = ev.target.closest('button[data-face]');
+  if (starBtn) {
+    const id = starBtn.dataset.star;
+    if (picker.hiddenId === id) {
+      picker.hiddenId = null;
+    } else {
+      if (!picker.ids.includes(id)) {
+        if (picker.ids.length >= DAILY_BOARD_SIZE) { showToast(`At most ${DAILY_BOARD_SIZE} faces`, 'error'); return; }
+        picker.ids.push(id);
+      }
+      picker.hiddenId = id;
+    }
+  } else if (pickBtn) {
+    const id = pickBtn.dataset.face;
+    if (picker.ids.includes(id)) {
+      picker.ids = picker.ids.filter(x => x !== id);
+      if (picker.hiddenId === id) picker.hiddenId = null;
+    } else {
+      if (picker.ids.length >= DAILY_BOARD_SIZE) { showToast(`At most ${DAILY_BOARD_SIZE} faces`, 'error'); return; }
+      picker.ids.push(id);
+    }
+  } else {
+    return;
+  }
+  renderFacePicker();
+});
+
+document.getElementById('face-clear').addEventListener('click', () => {
+  if (!picker) return;
+  picker.ids = [];
+  picker.hiddenId = null;
+  renderFacePicker();
+});
+
+document.getElementById('face-save').addEventListener('click', () => {
+  if (!picker) return;
+  const { date } = picker;
+  if (picker.ids.length) {
+    const names = {};
+    for (const c of picker.chars) if (picker.ids.includes(c.id)) names[c.id] = c.name;
+    dailyPicks.set(date, {
+      setId: picker.setId, setName: picker.setName, input: picker.input,
+      ids: [...picker.ids], names, hiddenId: picker.hiddenId,
+    });
+  } else {
+    dailyPicks.delete(date);
+  }
+  refreshPickSummary(date);
+  closeFacePicker();
+});
+
+document.getElementById('face-cancel').addEventListener('click', closeFacePicker);
+document.getElementById('face-modal-close').addEventListener('click', closeFacePicker);
+document.getElementById('face-modal').addEventListener('click', (e) => {
+  if (e.target === e.currentTarget) closeFacePicker();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && picker) closeFacePicker();
 });
 
 // ─── Daily History ────────────────────────────────────────────────────────────

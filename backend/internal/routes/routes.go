@@ -224,6 +224,7 @@ func MountRoutes(r chi.Router) {
 		r.Delete("/lobbies/{id}", adminHandler.DeleteLobby)
 		r.Get("/reports", adminHandler.ListReports)
 		r.Get("/sets/{id}", adminHandler.GetSet)
+		r.Get("/sets/{id}/daily-characters", adminHandler.GetSetDailyCharacters)
 		r.Delete("/sets/{id}", adminHandler.DeleteSet)
 		r.Post("/sets/{id}/make-private", adminHandler.MakeSetPrivate)
 		r.Post("/sets/{id}/clear-reports", adminHandler.ClearReports)

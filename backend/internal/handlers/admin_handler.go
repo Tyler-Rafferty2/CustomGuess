@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -569,7 +570,8 @@ func (h *AdminHandler) dailyAdminError(w http.ResponseWriter, err error) {
 		errors.Is(err, services.ErrSetNotSchedulable),
 		errors.Is(err, services.ErrSetTooSmall),
 		errors.Is(err, services.ErrSourceSetGone),
-		errors.Is(err, services.ErrBeforeLaunch):
+		errors.Is(err, services.ErrBeforeLaunch),
+		errors.Is(err, services.ErrBadPick):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		http.Error(w, "no puzzle for that date", http.StatusNotFound)
@@ -640,7 +642,37 @@ func (h *AdminHandler) GetDaily(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// PUT /admin/daily/{date}  {setId}
+// adminDailyPickBody is the optional face pick in schedule/replace bodies.
+type adminDailyPickBody struct {
+	CharacterIDs []string `json:"characterIds"`
+	HiddenID     string   `json:"hiddenId"`
+}
+
+// toBoardPick parses the pick; nil when nothing was picked.
+func (b adminDailyPickBody) toBoardPick() (*services.BoardPick, error) {
+	hidden := strings.TrimSpace(b.HiddenID)
+	if len(b.CharacterIDs) == 0 && hidden == "" {
+		return nil, nil
+	}
+	pick := &services.BoardPick{CharacterIDs: make([]uuid.UUID, 0, len(b.CharacterIDs))}
+	for _, raw := range b.CharacterIDs {
+		id, err := uuid.Parse(strings.TrimSpace(raw))
+		if err != nil {
+			return nil, errors.New("invalid character id")
+		}
+		pick.CharacterIDs = append(pick.CharacterIDs, id)
+	}
+	if hidden != "" {
+		id, err := uuid.Parse(hidden)
+		if err != nil {
+			return nil, errors.New("invalid hidden id")
+		}
+		pick.HiddenID = &id
+	}
+	return pick, nil
+}
+
+// PUT /admin/daily/{date}  {setId, characterIds?, hiddenId?}
 func (h *AdminHandler) ScheduleDaily(w http.ResponseWriter, r *http.Request) {
 	date, ok := adminDailyDateParam(w, r)
 	if !ok {
@@ -648,6 +680,7 @@ func (h *AdminHandler) ScheduleDaily(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		SetID string `json:"setId"`
+		adminDailyPickBody
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		http.Error(w, "invalid body", http.StatusBadRequest)
@@ -658,7 +691,12 @@ func (h *AdminHandler) ScheduleDaily(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid set id", http.StatusBadRequest)
 		return
 	}
-	p, err := h.Daily.Schedule(date, setID)
+	pick, err := body.toBoardPick()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	p, err := h.Daily.SchedulePicked(date, setID, pick)
 	if err != nil {
 		h.dailyAdminError(w, err)
 		return
@@ -693,12 +731,13 @@ func (h *AdminHandler) RerollDaily(w http.ResponseWriter, r *http.Request) {
 	h.writeJSON(w, http.StatusOK, adminDailyDay{Date: p.Date, Number: p.Number, Puzzle: toAdminDailyPuzzle(p)})
 }
 
-// POST /admin/daily/today/replace  {setId?}
-// An empty or missing setId re-rolls today from its current source set.
-// Today's attempts, answers and flags are cleared.
+// POST /admin/daily/today/replace  {setId?, characterIds?, hiddenId?}
+// An empty or missing setId re-rolls today (fully random) from its current
+// source set. Today's attempts, answers and flags are cleared.
 func (h *AdminHandler) ReplaceTodayDaily(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		SetID string `json:"setId"`
+		adminDailyPickBody
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
 		http.Error(w, "invalid body", http.StatusBadRequest)
@@ -713,7 +752,12 @@ func (h *AdminHandler) ReplaceTodayDaily(w http.ResponseWriter, r *http.Request)
 		}
 		setID = &id
 	}
-	p, err := h.Daily.ReplaceToday(setID)
+	pick, err := body.toBoardPick()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	p, err := h.Daily.ReplaceTodayPicked(setID, pick)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			http.Error(w, "no puzzle for today yet", http.StatusNotFound)
@@ -723,6 +767,39 @@ func (h *AdminHandler) ReplaceTodayDaily(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	h.writeJSON(w, http.StatusOK, adminDailyDay{Date: p.Date, Number: p.Number, Puzzle: toAdminDailyPuzzle(p)})
+}
+
+// GET /admin/sets/{id}/daily-characters
+// The set's daily-eligible characters (R2 images) for the face picker. Works
+// for any set so the admin can preview; scheduling still enforces the rules.
+func (h *AdminHandler) GetSetDailyCharacters(w http.ResponseWriter, r *http.Request) {
+	setID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "invalid id", http.StatusBadRequest)
+		return
+	}
+	set, chars, err := h.Daily.SetDailyCharacters(setID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			http.Error(w, "set not found", http.StatusNotFound)
+			return
+		}
+		log.Printf("admin daily characters %s: %v", setID, err)
+		http.Error(w, "failed to load set", http.StatusInternalServerError)
+		return
+	}
+	sort.Slice(chars, func(i, j int) bool { return chars[i].Name < chars[j].Name })
+	out := make([]adminDailyChar, 0, len(chars))
+	for _, c := range chars {
+		out = append(out, adminDailyChar{ID: c.ID.String(), Name: c.Name, Image: c.Image})
+	}
+	h.writeJSON(w, http.StatusOK, map[string]any{
+		"id":          set.ID.String(),
+		"name":        set.Name,
+		"public":      set.Public,
+		"reportCount": set.ReportCount,
+		"characters":  out,
+	})
 }
 
 func historyPage(r *http.Request) int {
