@@ -210,12 +210,49 @@ func TestAsk_InvalidCap(t *testing.T) {
 			t.Fatalf("invalid %d: %+v", i, r)
 		}
 	}
+	callsBefore := ai.Calls()
 	if _, err := s.Ask(context.Background(), u, "1.2.3.4", "Spell letter 16"); !errors.Is(err, ErrTooManyInvalid) {
 		t.Fatalf("want ErrTooManyInvalid, got %v", err)
 	}
+	if ai.Calls() != callsBefore {
+		t.Fatalf("AI called on a cache miss at the invalid cap: %d -> %d", callsBefore, ai.Calls())
+	}
+	// A cached valid verdict is still accepted at the invalid cap.
+	ai.mu.Lock()
+	ai.verdicts = map[string]string{"glasses": models.VerdictYes}
+	ai.mu.Unlock()
+	mustAsk(t, s, uuid.New(), "glasses") // another player populates the cache
+	if r := mustAsk(t, s, u, "Glasses?"); r.Verdict != models.VerdictYes || r.State.Used != 1 {
+		t.Fatalf("cached question at invalid cap: %+v", r)
+	}
 	st := mustState(t, s, u)
-	if len(st.Questions) != DailyMaxInvalid {
-		t.Fatalf("want %d questions recorded, got %d", DailyMaxInvalid, len(st.Questions))
+	if len(st.Questions) != DailyMaxInvalid+1 {
+		t.Fatalf("want %d questions recorded, got %d", DailyMaxInvalid+1, len(st.Questions))
+	}
+}
+
+// zeroUsageErrAnswerer fails before any tokens are used.
+type zeroUsageErrAnswerer struct{}
+
+func (zeroUsageErrAnswerer) Answer(ctx context.Context, imageURL, question string) (string, AIUsage, error) {
+	return "", AIUsage{}, errors.New("transport down")
+}
+
+func TestAsk_ZeroUsageFailureReleasesBudget(t *testing.T) {
+	s, _ := newDailyGameTest(t, zeroUsageErrAnswerer{})
+	s.Budget.PerIPLimit = 1
+	for i := 0; i < 3; i++ {
+		_, err := s.Ask(context.Background(), uuid.New(), "1.2.3.4", fmt.Sprintf("Glasses %d?", i))
+		if !errors.Is(err, ErrAIUnavailable) || errors.Is(err, ErrIPBudget) {
+			t.Fatalf("attempt %d: want transport ErrAIUnavailable (not budget), got %v", i, err)
+		}
+	}
+	u, err := s.Budget.Today()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Calls != 0 {
+		t.Fatalf("global calls not released: %d", u.Calls)
 	}
 }
 

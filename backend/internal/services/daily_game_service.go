@@ -307,6 +307,14 @@ func (s *DailyGameService) askAI(ctx context.Context, p *models.DailyPuzzle, ip,
 		}
 	}
 	if err != nil {
+		if s.Budget != nil && usage.InputTokens == 0 && usage.OutputTokens == 0 {
+			// Nothing was billed (transport error, missing key, image fetch
+			// failure): give the reserved call back. Use a fresh context so
+			// a cancelled request still releases.
+			if rerr := s.Budget.Release(context.WithoutCancel(ctx), ip); rerr != nil {
+				log.Printf("daily: release AI budget: %v", rerr)
+			}
+		}
 		return "", fmt.Errorf("%w: %w", ErrAIUnavailable, err)
 	}
 	if !isVerdict(verdict) {
@@ -372,6 +380,11 @@ func (s *DailyGameService) Ask(ctx context.Context, userID uuid.UUID, ip, questi
 			return err
 		}
 		if !hit {
+			// At the invalid cap, a cache miss might come back invalid and
+			// could not be recorded anyway: don't spend an AI call on it.
+			if _, invalid := countUsage(qs); invalid >= DailyMaxInvalid {
+				return ErrTooManyInvalid
+			}
 			return nil
 		}
 		return appendLocked(tx, a, trimmed, verdict)

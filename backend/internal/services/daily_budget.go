@@ -128,6 +128,35 @@ func (b *DailyBudget) Reserve(ctx context.Context, ip string) error {
 	return nil
 }
 
+// Release returns one reserved AI call for ip (today's per-IP and global
+// counters), e.g. when the call failed before using any tokens. Counters never
+// go below zero.
+func (b *DailyBudget) Release(ctx context.Context, ip string) error {
+	date := b.today()
+	b.releaseIP(ctx, date, ip)
+	return b.DB.Exec(`UPDATE daily_ai_usages SET calls = GREATEST(calls - 1, 0) WHERE date = ?::date`, date).Error
+}
+
+// releaseIP decrements the per-IP counter without letting it go negative.
+func (b *DailyBudget) releaseIP(ctx context.Context, date, ip string) {
+	if b.Redis != nil {
+		key := fmt.Sprintf("daily:ai:ip:%s:%s", date, ip)
+		n, err := b.Redis.Decr(ctx, key).Result()
+		if err == nil {
+			if n < 0 {
+				b.Redis.Set(ctx, key, 0, 48*time.Hour)
+			}
+			return
+		}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	k := date + "|" + ip
+	if b.mem[k] > 0 {
+		b.mem[k]--
+	}
+}
+
 // RecordUsage adds token usage to the given date's row.
 func (b *DailyBudget) RecordUsage(date string, u AIUsage) error {
 	return b.DB.Exec(`INSERT INTO daily_ai_usages (date, calls, input_tokens, output_tokens)

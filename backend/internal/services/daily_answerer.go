@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"golang.org/x/image/draw"
 
 	// Register decoders for image.Decode.
@@ -34,6 +35,8 @@ const (
 	dailyImageSide    = 512
 	dailyMaxSide      = 8000
 	dailyMaxPixels    = 40_000_000
+	dailyAITimeout    = 15 * time.Second
+	dailyAIMaxRetries = 1
 )
 
 // DailySystemPrompt instructs the model how to answer daily-puzzle questions.
@@ -68,7 +71,7 @@ type ClaudeAnswerer struct {
 // error on the first Answer call.
 func NewClaudeAnswerer() *ClaudeAnswerer {
 	return &ClaudeAnswerer{
-		Client: anthropic.NewClient(),
+		Client: anthropic.NewClient(option.WithMaxRetries(dailyAIMaxRetries)),
 		HTTP:   &http.Client{Timeout: 10 * time.Second},
 	}
 }
@@ -119,7 +122,9 @@ func (a *ClaudeAnswerer) Answer(ctx context.Context, imageURL, question string) 
 	}
 	encoded := base64.StdEncoding.EncodeToString(jpegBytes)
 
-	msg, err := a.Client.Messages.New(ctx, anthropic.MessageNewParams{
+	aiCtx, cancel := context.WithTimeout(ctx, dailyAITimeout)
+	defer cancel()
+	msg, err := a.Client.Messages.New(aiCtx, anthropic.MessageNewParams{
 		Model:     dailyModel,
 		MaxTokens: 64,
 		Thinking:  anthropic.ThinkingConfigParamUnion{OfDisabled: &anthropic.ThinkingConfigDisabledParam{}},

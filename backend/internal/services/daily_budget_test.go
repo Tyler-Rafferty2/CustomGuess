@@ -87,3 +87,43 @@ func TestBudget_RecordUsage(t *testing.T) {
 		t.Fatalf("got %+v", u)
 	}
 }
+
+func TestBudget_Release(t *testing.T) {
+	b := newTestBudget(t, 2, 1, time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC))
+	ctx := context.Background()
+	if err := b.Reserve(ctx, "A"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Reserve(ctx, "A"); !errors.Is(err, ErrIPBudget) {
+		t.Fatalf("want ErrIPBudget, got %v", err)
+	}
+	if err := b.Release(ctx, "A"); err != nil {
+		t.Fatal(err)
+	}
+	u, err := b.Today()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Calls != 0 {
+		t.Fatalf("global calls after release: %d", u.Calls)
+	}
+	// Per-IP slot is free again.
+	if err := b.Reserve(ctx, "A"); err != nil {
+		t.Fatalf("reserve after release: %v", err)
+	}
+	// Releasing more than reserved never goes below zero.
+	for i := 0; i < 3; i++ {
+		if err := b.Release(ctx, "A"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if u, _ = b.Today(); u.Calls != 0 {
+		t.Fatalf("global calls went negative: %d", u.Calls)
+	}
+	if err := b.Reserve(ctx, "A"); err != nil {
+		t.Fatalf("reserve after over-release: %v", err)
+	}
+	if err := b.Reserve(ctx, "A"); !errors.Is(err, ErrIPBudget) {
+		t.Fatalf("per-IP counter went negative: %v", err)
+	}
+}

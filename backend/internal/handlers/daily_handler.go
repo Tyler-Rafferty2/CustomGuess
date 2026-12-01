@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -33,10 +34,12 @@ func (h *DailyHandler) fail(w http.ResponseWriter, err error) {
 		errors.Is(err, services.ErrTooManyInvalid):
 		writeDailyError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, services.ErrAIUnavailable):
+		log.Printf("daily: AI unavailable: %v", err)
 		writeDailyError(w, http.StatusServiceUnavailable, "The answer machine is resting — try again in a bit.")
 	case errors.Is(err, services.ErrNoEligibleSet):
 		writeDailyError(w, http.StatusServiceUnavailable, "Today's puzzle isn't ready yet.")
 	default:
+		log.Printf("daily: unexpected error: %v", err)
 		writeDailyError(w, http.StatusInternalServerError, "something went wrong")
 	}
 }
