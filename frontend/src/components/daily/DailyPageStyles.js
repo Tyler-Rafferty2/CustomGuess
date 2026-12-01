@@ -10,7 +10,7 @@ export default function DailyPageStyles() {
            reserved by the global body padding-bottom (globals.css); below
            1024px the pinned question dock's height comes from
            --daily-dock-h (QuestionPanel). */
-        .daily-page { min-height: 100dvh; background: var(--bg); display: flex; flex-direction: column; }
+        .daily-page { min-height: 100svh; background: var(--bg); display: flex; flex-direction: column; }
         .daily {
           flex: 1; width: 100%; box-sizing: border-box;
           max-width: 1280px; margin: 0 auto;

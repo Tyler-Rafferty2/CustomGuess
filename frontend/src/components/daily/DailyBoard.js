@@ -123,6 +123,15 @@ export default function DailyBoard({
     const grid = gridRef.current;
     if (!grid || typeof window === "undefined") return;
     const main = grid.closest(".daily");
+    // Mobile browsers grow and shrink window.innerHeight as their toolbars
+    // slide in and out while scrolling, which made the board resize and jump.
+    // Measure the *small* viewport (100svh = height with toolbars showing)
+    // instead: it stays constant, so the board only resizes on real changes
+    // like rotation. Falls back to innerHeight where svh isn't supported.
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:fixed;top:0;left:0;width:0;height:100svh;visibility:hidden;pointer-events:none;";
+    document.body.appendChild(probe);
+    const viewportH = () => probe.getBoundingClientRect().height || window.innerHeight;
     let raf = 0;
     const fit = () => {
       cancelAnimationFrame(raf);
@@ -134,7 +143,7 @@ export default function DailyBoard({
         const top = grid.getBoundingClientRect().top + window.scrollY;
         const padMain = main ? parseFloat(getComputedStyle(main).paddingBottom) || 0 : 0;
         const padBody = parseFloat(getComputedStyle(document.body).paddingBottom) || 0;
-        const avail = window.innerHeight - top - padMain - padBody;
+        const avail = viewportH() - top - padMain - padBody;
         const face = (avail - (rows - 1) * gap) / rows;
         const width = Math.floor(cols * face + (cols - 1) * gap);
         grid.style.setProperty("--fit-w", `${Math.max(0, width)}px`);
@@ -148,6 +157,7 @@ export default function DailyBoard({
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", fit);
       if (ro) ro.disconnect();
+      probe.remove();
     };
   }, [count]);
 
@@ -179,22 +189,22 @@ export default function DailyBoard({
            out. A card is ~square, so width = fit-h * cols / rows. Faces never
            shrink below ~80px (240px grid) and cap at 240px on big screens. */
         .dboard {
-          --fit-h: calc(100dvh - 284px - env(safe-area-inset-bottom));
+          --fit-h: calc(100svh - 284px - env(safe-area-inset-bottom));
           list-style: none; margin: 0 auto; padding: 0; width: 100%;
           max-width: max(240px, min(100%, var(--fit-w, calc(var(--fit-h) * 3 / 4))));
           display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
         }
         @media (min-width: 640px) {
           .dboard {
-            --fit-h: calc(100dvh - 288px - env(safe-area-inset-bottom));
+            --fit-h: calc(100svh - 288px - env(safe-area-inset-bottom));
             max-width: max(320px, min(100%, 996px, var(--fit-w, calc(var(--fit-h) * 4 / 3))));
             grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px;
           }
         }
         /* No bottom tab bar above 768px (navbar.js). */
-        @media (min-width: 769px) { .dboard { --fit-h: calc(100dvh - 238px); } }
+        @media (min-width: 769px) { .dboard { --fit-h: calc(100svh - 238px); } }
         /* Desktop: question panel is a side column, no pinned dock. */
-        @media (min-width: 1024px) { .dboard { --fit-h: calc(100dvh - 190px); } }
+        @media (min-width: 1024px) { .dboard { --fit-h: calc(100svh - 190px); } }
         .dboard__cell { min-width: 0; }
 
         .dcard {
