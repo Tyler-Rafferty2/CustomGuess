@@ -155,7 +155,7 @@ Follow `designSchema.txt` (v3.0) for all UI.
 ## Risks
 
 - **AI misreads a face.** Mitigated by the `unclear` verdict, consistent cached answers, and the on-page note. Paraphrases can still get different answers ("glasses?" vs "spectacles?"). That's accepted for v1.
-- **Auto-picked community set is inappropriate.** Mitigated by excluding reported sets. The admin can re-roll today's puzzle if needed *(left to builder: allow re-rolling today only while it has no finished attempts, or not at all)*.
+- **Auto-picked community set is inappropriate.** Mitigated by excluding reported sets. The admin can re-roll today's puzzle if needed *(superseded: see "Amendment 2026-12-01: replacing today's puzzle")*.
 
 ## Left to the builder
 
@@ -177,3 +177,21 @@ Today's puzzle can now be replaced from the admin page. This is useful while `/d
   - The state view gains `puzzleId`.
   - If a response's `puzzleId` differs from the one shown, the page reloads and shows "Today's puzzle was changed — here's the new board."
   - Guest local history is keyed by number and puzzle id, so a replaced day can be played again.
+
+## Amendment 2026-12-01 (b): hand-picking faces and the secret (owner decision)
+
+Whenever the admin chooses a set for a day (scheduling a future day, or replacing today), they can also pick the faces.
+
+- **"Choose faces" picker:** shows every eligible character in the set (R2 images only).
+  - Tick up to 12 faces.
+  - Optionally star one as the secret.
+- **Defaults:**
+  - Fewer than 12 picked: the rest are filled at random from the set's other eligible characters.
+  - No star: the secret is random among the final 12.
+  - No picks at all: fully random, as before.
+  - Re-roll is always fully random.
+- **Server validation (400 on failure):**
+  - Picked ids must belong to the set, be eligible, be unique, and number at most 12.
+  - The star must be one of the picked ids.
+- **Board positions are still shuffled**, so position never reveals the secret.
+- **Stale pages:** ask and guess requests carry the client's `puzzleId`. If it no longer matches today's puzzle, the server answers 409 "puzzle changed" without counting anything, and the page resyncs and shows the changed-puzzle notice. This also covers midnight rollover.
