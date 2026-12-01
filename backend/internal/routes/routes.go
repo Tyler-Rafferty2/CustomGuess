@@ -211,7 +211,7 @@ func MountRoutes(r chi.Router) {
 	r.Get("/presence/ws", presenceWSHandler.ServeHTTP)
 
 	accountDeletionService := &services.AccountDeletionService{DB: config.DB, Images: imageCleaner, Cache: setCache}
-	adminHandler := &handlers.AdminHandler{DB: config.DB, Cache: setCache, Redis: config.Redis, Players: playerService, Accounts: accountDeletionService, Daily: dailyPuzzleService, Budget: dailyBudget}
+	adminHandler := &handlers.AdminHandler{DB: config.DB, Cache: setCache, Redis: config.Redis, Players: playerService, Accounts: accountDeletionService, Daily: dailyPuzzleService, Budget: dailyBudget, History: &services.DailyHistoryService{DB: config.DB}}
 	r.With(middleware.AdminMiddleware).Get("/admin-ui", adminHandler.ServeUI)
 	r.Route("/admin", func(r chi.Router) {
 		r.Use(middleware.AdminMiddleware)
@@ -232,6 +232,12 @@ func MountRoutes(r chi.Router) {
 		r.Put("/daily/{date}", adminHandler.ScheduleDaily)
 		r.Delete("/daily/{date}", adminHandler.ClearDaily)
 		r.Post("/daily/{date}/reroll", adminHandler.RerollDaily)
+		r.Get("/daily/history", adminHandler.ListDailyHistory)
+		r.Get("/daily/history/sets", adminHandler.DailyHistorySets)
+		r.Get("/daily/history/ai", adminHandler.DailyHistoryAI)
+		r.Get("/daily/history/{date}", adminHandler.GetDailyHistoryDay)
+		r.Post("/daily/history/{date}/flags", adminHandler.FlagDailyAnswer)
+		r.Delete("/daily/history/{date}/flags", adminHandler.UnflagDailyAnswer)
 	})
 
 	umamiTarget := os.Getenv("UMAMI_URL")

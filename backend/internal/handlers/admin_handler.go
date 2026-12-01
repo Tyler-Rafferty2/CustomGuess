@@ -33,6 +33,8 @@ type AdminHandler struct {
 
 	Daily  *services.DailyPuzzleService
 	Budget *services.DailyBudget
+
+	History *services.DailyHistoryService
 }
 
 func (h *AdminHandler) writeJSON(w http.ResponseWriter, status int, v any) {
@@ -681,4 +683,102 @@ func (h *AdminHandler) RerollDaily(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.writeJSON(w, http.StatusOK, adminDailyDay{Date: p.Date, Number: p.Number, Puzzle: toAdminDailyPuzzle(p)})
+}
+
+func historyPage(r *http.Request) int {
+	page, err := strconv.Atoi(r.URL.Query().Get("page"))
+	if err != nil || page < 1 {
+		return 1
+	}
+	return page
+}
+
+func (h *AdminHandler) historyError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, services.ErrHistoryFuture):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	case errors.Is(err, services.ErrFlagInvalid):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	case errors.Is(err, services.ErrFlagNoAnswer):
+		http.Error(w, err.Error(), http.StatusNotFound)
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		http.Error(w, "not found", http.StatusNotFound)
+	default:
+		log.Printf("admin daily history: %v", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+	}
+}
+
+// GET /admin/daily/history?page=N
+func (h *AdminHandler) ListDailyHistory(w http.ResponseWriter, r *http.Request) {
+	rows, hasMore, err := h.History.List(historyPage(r))
+	if err != nil {
+		h.historyError(w, err)
+		return
+	}
+	h.writeJSON(w, http.StatusOK, map[string]any{"rows": rows, "hasMore": hasMore})
+}
+
+// GET /admin/daily/history/sets
+func (h *AdminHandler) DailyHistorySets(w http.ResponseWriter, r *http.Request) {
+	sets, err := h.History.Sets()
+	if err != nil {
+		h.historyError(w, err)
+		return
+	}
+	h.writeJSON(w, http.StatusOK, map[string]any{"sets": sets})
+}
+
+// GET /admin/daily/history/ai?page=N
+func (h *AdminHandler) DailyHistoryAI(w http.ResponseWriter, r *http.Request) {
+	totals, flagged, hasMore, err := h.History.AIReview(historyPage(r))
+	if err != nil {
+		h.historyError(w, err)
+		return
+	}
+	h.writeJSON(w, http.StatusOK, map[string]any{"totals": totals, "flagged": flagged, "hasMore": hasMore})
+}
+
+// GET /admin/daily/history/{date}
+func (h *AdminHandler) GetDailyHistoryDay(w http.ResponseWriter, r *http.Request) {
+	date, ok := adminDailyDateParam(w, r)
+	if !ok {
+		return
+	}
+	detail, err := h.History.Day(date)
+	if err != nil {
+		h.historyError(w, err)
+		return
+	}
+	h.writeJSON(w, http.StatusOK, detail)
+}
+
+func (h *AdminHandler) setDailyFlag(w http.ResponseWriter, r *http.Request, flagged bool) {
+	date, ok := adminDailyDateParam(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Question string `json:"question"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body); err != nil {
+		http.Error(w, "invalid body", http.StatusBadRequest)
+		return
+	}
+	norm, err := h.History.SetFlag(date, body.Question, flagged)
+	if err != nil {
+		h.historyError(w, err)
+		return
+	}
+	h.writeJSON(w, http.StatusOK, map[string]any{"normalized": norm, "flagged": flagged})
+}
+
+// POST /admin/daily/history/{date}/flags
+func (h *AdminHandler) FlagDailyAnswer(w http.ResponseWriter, r *http.Request) {
+	h.setDailyFlag(w, r, true)
+}
+
+// DELETE /admin/daily/history/{date}/flags
+func (h *AdminHandler) UnflagDailyAnswer(w http.ResponseWriter, r *http.Request) {
+	h.setDailyFlag(w, r, false)
 }
