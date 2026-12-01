@@ -60,12 +60,14 @@ export default function DailyPageStyles() {
           .daily__panel { grid-area: panel; position: sticky; top: 24px; max-height: calc(100vh - 48px); overflow-y: auto; }
           .daily__board { grid-area: board; }
         }
+        /* No padding or border around the board, so faces get every pixel.
+           Guess mode is shown with an outline, which takes no layout space. */
         .daily__board {
-          padding: 2px; border: 2px solid transparent; border-radius: var(--r);
-          transition: background 250ms, border-color 250ms;
+          padding: 0; border: none; border-radius: var(--r);
+          outline: 2px solid transparent; outline-offset: 3px;
+          transition: outline-color 250ms;
         }
-        @media (min-width: 640px) { .daily__board { padding: 4px; } }
-        .daily__board--guess { background: var(--surface-1); border-color: var(--accent-light); }
+        .daily__board--guess { outline-color: var(--accent); }
 
         .daily__state {
           max-width: 480px; margin: 48px auto; padding: 32px 24px; text-align: center;
