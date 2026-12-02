@@ -108,8 +108,8 @@ type DayDetail struct {
 	TotalAttempts int           `json:"totalAttempts"`
 }
 
-// dailyEstUSD is the estimated AI spend for a token count.
-func dailyEstUSD(in, out int64) float64 {
+// DailyEstUSD is the estimated AI spend for a token count.
+func DailyEstUSD(in, out int64) float64 {
 	return float64(in)/1e6*0.10 + float64(out)/1e6*0.50
 }
 
@@ -213,7 +213,7 @@ func (s *DailyHistoryService) List(page int) ([]HistoryRow, bool, error) {
 			WinPct:   pct(r.Wins, r.Finished),
 			AvgScore: r.AvgScore,
 			AICalls:  r.AICalls,
-			EstUSD:   dailyEstUSD(r.InputTokens, r.OutputTokens),
+			EstUSD:   DailyEstUSD(r.InputTokens, r.OutputTokens),
 		})
 	}
 	return out, hasMore, nil
@@ -278,7 +278,7 @@ func (s *DailyHistoryService) Day(date string) (*DayDetail, error) {
 		d.AICalls = usage[0].Calls
 		d.InputTokens = usage[0].InputTokens
 		d.OutputTokens = usage[0].OutputTokens
-		d.EstUSD = dailyEstUSD(usage[0].InputTokens, usage[0].OutputTokens)
+		d.EstUSD = DailyEstUSD(usage[0].InputTokens, usage[0].OutputTokens)
 	}
 
 	// Flags for this puzzle.

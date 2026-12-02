@@ -148,6 +148,14 @@ body {
 .btn-ghost-sm:hover { background: var(--surface-1); }
 
 /* Stats grid */
+.stat-note {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-400);
+  margin-top: var(--s2);
+  font-variant-numeric: tabular-nums;
+}
+.stat-note:empty { display: none; }
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
@@ -623,6 +631,18 @@ body {
       <div class="stat-card"><div class="stat-label">Public Sets</div><div class="stat-value" id="s-public-sets">—</div></div>
       <div class="stat-card"><div class="stat-label">Reports</div><div class="stat-value" id="s-reports">—</div></div>
     </div>
+
+    <div class="section-title" style="font-size:16px;margin:var(--s8) 0 var(--s4)">Daily Puzzle</div>
+    <div class="stats-grid" id="s-daily">
+      <div class="stat-card"><div class="stat-label">Players Today</div><div class="stat-value" id="sd-today-players">—</div><div class="stat-note" id="sd-today-players-note"></div></div>
+      <div class="stat-card"><div class="stat-label">Finished Today</div><div class="stat-value" id="sd-today-finished">—</div><div class="stat-note" id="sd-today-finished-note"></div></div>
+      <div class="stat-card"><div class="stat-label">Win Rate Today</div><div class="stat-value" id="sd-today-winrate">—</div><div class="stat-note" id="sd-today-winrate-note"></div></div>
+      <div class="stat-card"><div class="stat-label">Avg Score Today</div><div class="stat-value" id="sd-today-avg">—</div><div class="stat-note">questions, winners only</div></div>
+      <div class="stat-card"><div class="stat-label">AI Calls Today</div><div class="stat-value" id="sd-today-ai">—</div><div class="stat-note" id="sd-today-ai-note"></div></div>
+      <div class="stat-card"><div class="stat-label">Unique Players</div><div class="stat-value" id="sd-unique">—</div><div class="stat-note">all time</div></div>
+      <div class="stat-card"><div class="stat-label">Total Plays</div><div class="stat-value" id="sd-total">—</div><div class="stat-note" id="sd-total-note"></div></div>
+      <div class="stat-card"><div class="stat-label">AI Spend</div><div class="stat-value" id="sd-total-usd">—</div><div class="stat-note" id="sd-total-usd-note"></div></div>
+    </div>
   </section>
 
   <!-- Users -->
@@ -930,11 +950,40 @@ async function loadStats() {
     document.getElementById('s-total-sets').textContent  = d.total_character_sets;
     document.getElementById('s-public-sets').textContent = d.public_character_sets;
     document.getElementById('s-reports').textContent     = d.total_reports;
+    renderDailyOverview(d.daily);
   } catch (e) {
     showToast('Failed to load stats: ' + e.message, 'error');
   }
 }
 sectionLoaders.stats = loadStats;
+
+function renderDailyOverview(dl) {
+  const set = (id, v) => { document.getElementById(id).textContent = v; };
+  if (!dl) {
+    document.querySelectorAll('#s-daily .stat-value').forEach(el => { el.textContent = '—'; });
+    return;
+  }
+  const n = v => (Number(v) || 0).toLocaleString();
+  const usd = v => {
+    const x = Number(v) || 0;
+    return '$' + (x > 0 && x < 1 ? x.toFixed(3) : x.toFixed(2));
+  };
+  const diff = dl.today_players - dl.yesterday_players;
+  set('sd-today-players', n(dl.today_players));
+  set('sd-today-players-note', `${n(dl.yesterday_players)} yesterday` + (dl.yesterday_players ? ` (${diff >= 0 ? '+' : ''}${n(diff)})` : ''));
+  set('sd-today-finished', n(dl.today_finished));
+  set('sd-today-finished-note', `${n(dl.today_players - dl.today_finished)} still playing`);
+  set('sd-today-winrate', dl.today_finished ? dl.today_win_rate.toFixed(0) + '%' : '—');
+  set('sd-today-winrate-note', `${n(dl.today_won)} won · ${n(dl.today_finished - dl.today_won)} lost`);
+  set('sd-today-avg', dl.today_avg_score == null ? '—' : dl.today_avg_score.toFixed(1));
+  set('sd-today-ai', n(dl.today_ai_calls));
+  set('sd-today-ai-note', `of ${n(dl.ai_call_limit)} cap · ~${usd(dl.today_ai_est_usd)}`);
+  set('sd-unique', n(dl.unique_players));
+  set('sd-total', n(dl.total_attempts));
+  set('sd-total-note', dl.total_attempts ? `${dl.total_win_rate.toFixed(0)}% win rate all time` : '');
+  set('sd-total-usd', usd(dl.total_ai_est_usd));
+  set('sd-total-usd-note', `${n(dl.total_ai_calls)} AI calls all time`);
+}
 
 // ─── Users ────────────────────────────────────────────────────────────────────
 let usersPage = 1;

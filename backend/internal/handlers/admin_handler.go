@@ -96,7 +96,103 @@ func (h *AdminHandler) GetStats(w http.ResponseWriter, r *http.Request) {
 		stats["set_cache_hit_rate"] = rate
 	}
 
+	if daily, err := h.dailyOverview(); err != nil {
+		log.Printf("admin stats: daily overview: %v", err)
+	} else {
+		stats["daily"] = daily
+	}
+
 	h.writeJSON(w, http.StatusOK, stats)
+}
+
+// dailyOverview summarizes the daily puzzle for the admin Overview: today's
+// players and results, yesterday's players for comparison, all-time totals,
+// and AI usage.
+func (h *AdminHandler) dailyOverview() (map[string]any, error) {
+	now := time.Now()
+	today := services.DailyDate(now)
+	yesterday := services.DailyDate(now.AddDate(0, 0, -1))
+
+	type dayRow struct {
+		Players  int64
+		Finished int64
+		Won      int64
+		AvgScore *float64
+	}
+	dayStats := func(date string) (dayRow, error) {
+		var row dayRow
+		err := h.DB.Raw(`
+			SELECT COUNT(*) AS players,
+			       COUNT(*) FILTER (WHERE a.status <> 'in_progress') AS finished,
+			       COUNT(*) FILTER (WHERE a.status = 'won') AS won,
+			       AVG(a.score) FILTER (WHERE a.status = 'won') AS avg_score
+			FROM daily_attempts a
+			JOIN daily_puzzles p ON p.id = a.puzzle_id
+			WHERE p.date = ?::date`, date).Scan(&row).Error
+		return row, err
+	}
+	t, err := dayStats(today)
+	if err != nil {
+		return nil, err
+	}
+	y, err := dayStats(yesterday)
+	if err != nil {
+		return nil, err
+	}
+
+	var all struct {
+		Attempts int64
+		Players  int64
+		Finished int64
+		Won      int64
+	}
+	if err := h.DB.Raw(`
+		SELECT COUNT(*) AS attempts,
+		       COUNT(DISTINCT user_id) AS players,
+		       COUNT(*) FILTER (WHERE status <> 'in_progress') AS finished,
+		       COUNT(*) FILTER (WHERE status = 'won') AS won
+		FROM daily_attempts`).Scan(&all).Error; err != nil {
+		return nil, err
+	}
+
+	var ai struct {
+		Calls        int64
+		InputTokens  int64
+		OutputTokens int64
+	}
+	if err := h.DB.Model(&models.DailyAIUsage{}).
+		Select("COALESCE(SUM(calls), 0) AS calls, COALESCE(SUM(input_tokens), 0) AS input_tokens, COALESCE(SUM(output_tokens), 0) AS output_tokens").
+		Scan(&ai).Error; err != nil {
+		return nil, err
+	}
+	u, err := h.Budget.Today()
+	if err != nil {
+		return nil, err
+	}
+
+	winRate := func(won, finished int64) float64 {
+		if finished == 0 {
+			return 0
+		}
+		return float64(won) / float64(finished) * 100
+	}
+
+	return map[string]any{
+		"today_players":     t.Players,
+		"today_finished":    t.Finished,
+		"today_won":         t.Won,
+		"today_win_rate":    winRate(t.Won, t.Finished),
+		"today_avg_score":   t.AvgScore,
+		"yesterday_players": y.Players,
+		"total_attempts":    all.Attempts,
+		"unique_players":    all.Players,
+		"total_win_rate":    winRate(all.Won, all.Finished),
+		"today_ai_calls":    u.Calls,
+		"ai_call_limit":     h.Budget.GlobalLimit,
+		"today_ai_est_usd":  services.DailyEstUSD(u.InputTokens, u.OutputTokens),
+		"total_ai_calls":    ai.Calls,
+		"total_ai_est_usd":  services.DailyEstUSD(ai.InputTokens, ai.OutputTokens),
+	}, nil
 }
 
 // GET /admin/users?page=1&limit=50
@@ -628,7 +724,7 @@ func (h *AdminHandler) GetDaily(w http.ResponseWriter, r *http.Request) {
 		h.dailyAdminError(w, err)
 		return
 	}
-	estUsd := float64(u.InputTokens)/1e6*0.10 + float64(u.OutputTokens)/1e6*0.50
+	estUsd := services.DailyEstUSD(u.InputTokens, u.OutputTokens)
 	h.writeJSON(w, http.StatusOK, map[string]any{
 		"days":          list,
 		"todayAttempts": todayAttempts,
