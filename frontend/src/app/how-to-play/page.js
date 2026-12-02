@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { DAILY_PUBLIC } from "@/lib/flags";
 
 export const metadata = {
   title: "How to Play Custom Guess Who Online",
@@ -61,13 +60,11 @@ export default function HowToPlayPage() {
         <p>Once you&apos;re confident, use your turn to guess your opponent&apos;s character directly instead of asking a question. A correct guess wins the game immediately. A wrong guess ends your turn, so only guess when you&apos;re sure.</p>
       </Section>
 
-      {DAILY_PUBLIC && (
       <Section title="Daily Puzzle">
         <p>Every day there is one new hidden character, the same for everyone. Visit the <Link href="/daily" style={{ color: "var(--accent)" }}>Daily Puzzle</Link> page and try to work out who it is. The board has 12 faces, and the hidden character is one of them. Tap a face to flip it down as you rule it out.</p>
         <p>You get up to 6 questions and a single guess. Ask any yes/no question about the character and an AI answers by looking at the character&apos;s picture. A &quot;can&apos;t tell&quot; answer still counts as one of your 6 questions. If a question isn&apos;t a yes/no question, it is rejected and doesn&apos;t cost you anything.</p>
         <p>When you&apos;re ready, make your guess. A correct guess wins, and fewer questions means a better score. A wrong guess loses the day, so only guess when you&apos;re sure. A new puzzle appears each day, and you can share your result without spoiling the answer.</p>
       </Section>
-      )}
 
       <Section title="Tips for Winning">
         <ul style={{ paddingLeft: "var(--s5)", display: "flex", flexDirection: "column", gap: "var(--s2)" }}>

@@ -5,7 +5,7 @@ import Link from "next/link";
 import Navbar from "../components/navbar";
 import Footer from "../components/footer";
 import DailyCard from "../components/DailyCard";
-import { DAILY_PUBLIC } from "@/lib/flags";
+import DailyAnnouncement from "../components/DailyAnnouncement";
 import { useContext, useState } from "react";
 import { UserContext } from "@/context/UserContext";
 import { motion } from "framer-motion";
@@ -258,6 +258,8 @@ export default function HomePageClient({ popularSets = [], faq = [] }) {
 
       <Navbar />
 
+      <DailyAnnouncement />
+
       <main className="home-main" style={{
         flex: 1,
         display: "flex", alignItems: "center", justifyContent: "center",
@@ -300,7 +302,7 @@ export default function HomePageClient({ popularSets = [], faq = [] }) {
               </p>
             </div>
 
-            {DAILY_PUBLIC && <DailyCard />}
+            <DailyCard />
 
             <div style={{ height: 1, background: T.border }} />
 
