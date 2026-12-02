@@ -4,10 +4,14 @@ import { useEffect, useRef, useState } from "react";
 /*
   Adsterra ad slots.
 
-  Each ad runs inside its own srcdoc iframe. Adsterra's "iframe sync" tags read a
-  global `atOptions` and write the ad where the script runs, so two tags on one
-  page would clash, and client-side navigation would never re-run them. A fresh
-  iframe per slot isolates every tag and re-runs it on each mount.
+  The tags are injected straight into the page (not into a srcdoc iframe:
+  there the script sees `about:srcdoc` instead of customguess.com and serves
+  nothing). Each banner script places its ad next to itself, so we append it
+  inside the slot's container.
+
+  Banner tags read a global `atOptions` when they run, so banner loads go through
+  a queue: set atOptions, load the script, then let the next one go. Without it
+  two slots mounting together could both read the last slot's options.
 
   Ads only load in production builds; in dev a labelled placeholder holds the
   same space, so local testing never generates impressions or clicks.
@@ -28,28 +32,22 @@ const ADS_ENABLED = process.env.NODE_ENV === "production";
 // Width at which the 728x90 leaderboard fits; below it we use the 320x50 banner.
 const LEADERBOARD_MIN_WIDTH = 768;
 
-const FRAME_HEAD =
-  '<!DOCTYPE html><html><head><meta charset="utf-8"><base target="_blank">' +
-  "<style>html,body{margin:0;padding:0;background:transparent;}</style></head><body>";
+// Give up waiting on a script that never fires load/error (e.g. silently blocked).
+const SCRIPT_TIMEOUT_MS = 5000;
 
-function bannerDoc({ key, width, height }) {
-  const options = JSON.stringify({ key, format: "iframe", height, width, params: {} });
-  return (
-    FRAME_HEAD +
-    "<style>html,body{overflow:hidden;}</style>" +
-    `<script>atOptions = ${options};</script>` +
-    `<script data-cfasync="false" src="${AD_HOST}/22/${key}"></script>` +
-    "</body></html>"
-  );
-}
+let bannerQueue = Promise.resolve();
 
-function nativeDoc() {
-  return (
-    FRAME_HEAD +
-    `<script async data-cfasync="false" src="${AD_HOST}/21/${NATIVE_KEY}"></script>` +
-    `<div id="container-${NATIVE_KEY}"></div>` +
-    "</body></html>"
-  );
+function queueBanner(container, { key, width, height }) {
+  bannerQueue = bannerQueue.then(() => new Promise((resolve) => {
+    if (!container.isConnected) return resolve();
+    window.atOptions = { key, format: "iframe", height, width, params: {} };
+    const script = document.createElement("script");
+    script.src = `${AD_HOST}/22/${key}`;
+    script.setAttribute("data-cfasync", "false");
+    const timer = setTimeout(resolve, SCRIPT_TIMEOUT_MS);
+    script.onload = script.onerror = () => { clearTimeout(timer); resolve(); };
+    container.appendChild(script);
+  }));
 }
 
 function AdLabel() {
@@ -85,29 +83,34 @@ function DevPlaceholder({ width, height, label }) {
   );
 }
 
-function Wrapper({ children, style, showLabel = true }) {
+function Wrapper({ children, style }) {
   return (
     <aside aria-label="Advertisement" style={{
       display: "flex", flexDirection: "column", alignItems: "center",
       width: "100%", margin: "var(--s8, 32px) auto", ...style,
     }}>
-      {showLabel && <AdLabel />}
+      <AdLabel />
       {children}
     </aside>
   );
 }
 
-function BannerFrame({ size }) {
-  const { width, height } = BANNERS[size];
-  if (!ADS_ENABLED) return <DevPlaceholder width={width} height={height} label={`Ad ${width}×${height}`} />;
+function BannerSlot({ size }) {
+  const ref = useRef(null);
+  const cfg = BANNERS[size];
+
+  useEffect(() => {
+    const container = ref.current;
+    if (!ADS_ENABLED || !container) return;
+    queueBanner(container, cfg);
+    return () => { container.innerHTML = ""; };
+  }, [cfg]);
+
+  if (!ADS_ENABLED) return <DevPlaceholder width={cfg.width} height={cfg.height} label={`Ad ${cfg.width}×${cfg.height}`} />;
   return (
-    <iframe
-      title="Advertisement"
-      srcDoc={bannerDoc(BANNERS[size])}
-      width={width}
-      height={height}
-      scrolling="no"
-      style={{ border: 0, display: "block", maxWidth: "100%" }}
+    <div
+      ref={ref}
+      style={{ width: cfg.width, height: cfg.height, maxWidth: "100%", overflow: "hidden" }}
     />
   );
 }
@@ -116,7 +119,7 @@ function BannerFrame({ size }) {
 export function AdRectangle({ style }) {
   return (
     <Wrapper style={style}>
-      <BannerFrame size="rectangle" />
+      <BannerSlot size="rectangle" />
     </Wrapper>
   );
 }
@@ -141,40 +144,26 @@ export function AdBanner({ style }) {
       `}</style>
       {/* Space is reserved before the size is known, so the page doesn't jump. */}
       <div className="ad-banner-slot" style={{ display: "flex", justifyContent: "center", width: "100%" }}>
-        {size && <BannerFrame key={size} size={size} />}
+        {size && <BannerSlot key={size} size={size} />}
       </div>
     </Wrapper>
   );
 }
 
-/** Native banner (row of image tiles); grows to fit what Adsterra renders. */
+/** Native banner (row of image tiles). Adsterra fills the container div by id. */
 export function AdNative({ style }) {
-  const frameRef = useRef(null);
-  const [height, setHeight] = useState(0);
+  const ref = useRef(null);
 
   useEffect(() => {
-    const frame = frameRef.current;
-    if (!frame) return;
-    let observer;
-
-    // srcdoc frames share our origin, so we can read the content height.
-    const attach = () => {
-      const doc = frame.contentDocument;
-      const win = frame.contentWindow;
-      if (!doc || !win || !doc.body) return;
-      const measure = () => setHeight(doc.body.scrollHeight);
-      measure();
-      observer?.disconnect();
-      observer = new win.ResizeObserver(measure);
-      observer.observe(doc.body);
-    };
-
-    frame.addEventListener("load", attach);
-    attach();
-    return () => {
-      frame.removeEventListener("load", attach);
-      observer?.disconnect();
-    };
+    const host = ref.current;
+    if (!ADS_ENABLED || !host) return;
+    // A fresh script element on every mount, so client-side navigation re-runs it.
+    const script = document.createElement("script");
+    script.async = true;
+    script.src = `${AD_HOST}/21/${NATIVE_KEY}`;
+    script.setAttribute("data-cfasync", "false");
+    host.appendChild(script);
+    return () => { script.remove(); };
   }, []);
 
   if (!ADS_ENABLED) {
@@ -185,16 +174,11 @@ export function AdNative({ style }) {
     );
   }
 
-  // The label stays hidden until an ad actually renders, so an unfilled slot leaves nothing behind.
   return (
-    <Wrapper style={style} showLabel={height > 0}>
-      <iframe
-        ref={frameRef}
-        title="Advertisement"
-        srcDoc={nativeDoc()}
-        scrolling="no"
-        style={{ border: 0, display: "block", width: "100%", height }}
-      />
+    <Wrapper style={style}>
+      <div ref={ref} style={{ width: "100%" }}>
+        <div id={`container-${NATIVE_KEY}`} />
+      </div>
     </Wrapper>
   );
 }
