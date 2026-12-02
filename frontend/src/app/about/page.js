@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AdBanner } from "@/components/ads/AdSlot";
 
 export const metadata = {
   title: "About CustomGuess | Custom Guess Who Online",
@@ -53,6 +54,8 @@ export default function AboutPage() {
       <Section title="Who It's For">
         <p>CustomGuess is built for quick games between friends, family game nights, and anyone who liked the original game as a kid and wants a version with unlimited replay value. Custom sets can be kept private for just your group, or shared publicly for anyone to play.</p>
       </Section>
+
+      <AdBanner />
 
       <p style={{ marginTop: "var(--s7)", fontSize: "var(--text-base)", color: "var(--text-600)" }}>
         Questions or feedback? <Link href="/contact" style={{ color: "var(--accent)" }}>Get in touch</Link>.

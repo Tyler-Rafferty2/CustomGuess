@@ -11,6 +11,7 @@ import CategoryLinks from "@/components/CategoryLinks";
 import { imgUrl } from "@/lib/imgUrl";
 import PlaySetButton from "./PlaySetButton";
 import ShareSetButton from "./ShareSetButton";
+import { AdRectangle } from "@/components/ads/AdSlot";
 
 async function fetchSet(id) {
   const res = await fetch(`${SERVER_API_URL}/player/set/public/${id}`, { next: { revalidate: 3600 } });
@@ -151,6 +152,8 @@ export default async function SetGalleryPage({ params }) {
         <Section title={`How to Play ${set.name}`}>
           <p>Create a game with the {set.name} board and share the lobby code with a friend. Each of you secretly picks one of the {set.characterCount} characters, then takes turns asking yes/no questions to figure out the other&apos;s pick — eliminating characters on your own board as you go. First to correctly name the opponent&apos;s character wins.</p>
         </Section>
+
+        <AdRectangle />
 
         <Section title="Good Opening Questions">
           <ul style={{ paddingLeft: "var(--s5)", display: "flex", flexDirection: "column", gap: "var(--s2)" }}>

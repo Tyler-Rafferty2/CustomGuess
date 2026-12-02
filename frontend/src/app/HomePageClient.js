@@ -6,6 +6,7 @@ import Navbar from "../components/navbar";
 import Footer from "../components/footer";
 import DailyCard from "../components/DailyCard";
 import DailyAnnouncement from "../components/DailyAnnouncement";
+import { AdBanner } from "../components/ads/AdSlot";
 import { useContext, useState } from "react";
 import { UserContext } from "@/context/UserContext";
 import { motion } from "framer-motion";
@@ -375,6 +376,9 @@ export default function HomePageClient({ popularSets = [], faq = [] }) {
 
         </div>
       </main>
+      <div style={{ padding: "0 24px" }}>
+        <AdBanner />
+      </div>
       {/* SEO content — real, crawlable content describing the game */}
       <section className="seo-section" style={{
         background: T.surface1,

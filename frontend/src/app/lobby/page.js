@@ -6,6 +6,7 @@ import { UserContext } from "@/context/UserContext";
 import { useRouter } from "next/navigation";
 import OpenGames from "./OpenGames";
 import Navbar from "@/components/navbar";
+import { AdBanner } from "@/components/ads/AdSlot";
 
 export default function LobbyPage() {
     const { user } = useContext(UserContext);
@@ -97,6 +98,8 @@ export default function LobbyPage() {
                         setLobbies={setLobbies}
                         joinLobby={joinLobby}
                     />
+
+                    <AdBanner style={{ margin: 0 }} />
 
                 </div>
             </div>

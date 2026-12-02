@@ -9,6 +9,7 @@ import Navbar from "@/components/navbar";
 import Footer from "@/components/footer";
 import SetGrid from "@/components/SetGrid";
 import CategoryLinks from "@/components/CategoryLinks";
+import { AdNative } from "@/components/ads/AdSlot";
 
 const PAGE_SIZE = GALLERY_PAGE_SIZE;
 
@@ -174,6 +175,8 @@ export default function GalleryPageClient({ initialSets = [], initialTotal = 0 }
             </button>
           </div>
         )}
+
+        <AdNative />
 
         <section style={{ marginTop: "var(--s7)", paddingTop: "var(--s5)", borderTop: "1px solid var(--border)" }}>
           <h2 style={{

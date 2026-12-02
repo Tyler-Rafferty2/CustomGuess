@@ -87,13 +87,6 @@ const jsonLd = [
 export default function RootLayout({ children }) {
   return (
     <html lang="en">
-      <head>
-        <script
-          async
-          src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8175008196050957"
-          crossOrigin="anonymous"
-        />
-      </head>
       <body className={`${fraunces.variable} ${dmSans.variable} antialiased`}>
         <script
           type="application/ld+json"

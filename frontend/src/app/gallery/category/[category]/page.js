@@ -4,6 +4,7 @@ import Navbar from "@/components/navbar";
 import Footer from "@/components/footer";
 import SetGrid from "@/components/SetGrid";
 import CategoryLinks from "@/components/CategoryLinks";
+import { AdBanner } from "@/components/ads/AdSlot";
 import { CATEGORY_PAGES, categoryPath, fetchCategorySets, findCategoryPage } from "@/lib/gallery";
 
 const BASE = "https://customguess.com";
@@ -97,6 +98,8 @@ export default async function CategoryPage({ params }) {
             </p>
           )}
         </Section>
+
+        <AdBanner />
 
         <div style={{ maxWidth: 720 }}>
           <Section title={`Tips for ${cat.label.toLowerCase()} boards`}>

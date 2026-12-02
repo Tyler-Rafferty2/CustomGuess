@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AdBanner } from "@/components/ads/AdSlot";
 
 export const metadata = {
   title: "How to Play Custom Guess Who Online",
@@ -59,6 +60,8 @@ export default function HowToPlayPage() {
       <Section title="5. Make Your Final Guess">
         <p>Once you&apos;re confident, use your turn to guess your opponent&apos;s character directly instead of asking a question. A correct guess wins the game immediately. A wrong guess ends your turn, so only guess when you&apos;re sure.</p>
       </Section>
+
+      <AdBanner />
 
       <Section title="Daily Puzzle">
         <p>Every day there is one new hidden character, the same for everyone. Visit the <Link href="/daily" style={{ color: "var(--accent)" }}>Daily Puzzle</Link> page and try to work out who it is. The board has 12 faces, and the hidden character is one of them. Tap a face to flip it down as you rule it out.</p>
